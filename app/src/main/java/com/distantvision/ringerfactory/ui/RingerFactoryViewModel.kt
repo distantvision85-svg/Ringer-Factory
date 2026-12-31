@@ -8,6 +8,7 @@ import com.distantvision.ringerfactory.audio.AudioDecoder
 import com.distantvision.ringerfactory.audio.AudioEffectsConfig
 import com.distantvision.ringerfactory.audio.AudioEffectsProcessor
 import com.distantvision.ringerfactory.audio.AudioPreviewPlayer
+import com.distantvision.ringerfactory.audio.ExportFormat
 import com.distantvision.ringerfactory.audio.MicRecorder
 import com.distantvision.ringerfactory.audio.PcmAudioClip
 import com.distantvision.ringerfactory.audio.SynthPreset
@@ -63,6 +64,31 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     private val previewPlayer = AudioPreviewPlayer()
     private val micRecorder = MicRecorder()
     private var previewLaunchJob: Job? = null
+
+    private data class DspCacheKey(
+        val clip: PcmAudioClip,
+        val trimRange: TrimRange,
+        val effects: AudioEffectsConfig
+    )
+    private var cachedDspKey: DspCacheKey? = null
+    private var cachedDspClip: PcmAudioClip? = null
+
+    private suspend fun getProcessedClip(
+        clip: PcmAudioClip,
+        trimRange: TrimRange,
+        effects: AudioEffectsConfig
+    ): PcmAudioClip {
+        val key = DspCacheKey(clip, trimRange, effects)
+        if (cachedDspKey == key && cachedDspClip != null) {
+            return cachedDspClip!!
+        }
+        val processed = withContext(Dispatchers.Default) {
+            AudioEffectsProcessor.process(clip, trimRange, effects)
+        }
+        cachedDspKey = key
+        cachedDspClip = processed
+        return processed
+    }
 
     private val _uiState = MutableStateFlow(RingerFactoryUiState())
     val uiState: StateFlow<RingerFactoryUiState> = _uiState.asStateFlow()
@@ -212,11 +238,9 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         val state = _uiState.value
         val clip = state.sourceClip ?: return
         previewLaunchJob = viewModelScope.launch {
-            val processed = withContext(Dispatchers.Default) {
-                AudioEffectsProcessor.process(clip, state.trimRange, state.effects)
-            }
+            val processed = getProcessedClip(clip, state.trimRange, state.effects)
             if (!isActive) return@launch
-            previewPlayer.play(processed, viewModelScope, loop = state.loopPreview)
+            previewPlayer.play(getApplication(), processed, viewModelScope, loop = state.loopPreview)
         }
     }
 
@@ -287,18 +311,26 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
             return
         }
         val s = _uiState.value
+        if (s.synthSteps.isEmpty()) {
+            reportMessage("Tap at least one note on the grid first.")
+            return
+        }
         previewLaunchJob = viewModelScope.launch {
             val clip = withContext(Dispatchers.Default) {
                 ToneSynthesizer.renderPattern(s.synthName, s.synthSteps, s.synthWaveform, s.synthBpm)
             }
             if (!isActive) return@launch
-            previewPlayer.play(clip, viewModelScope, loop = true)
+            previewPlayer.play(getApplication(), clip, viewModelScope, loop = true)
         }
     }
 
     fun loadSynthToEditor(switchTab: Boolean = true) {
         stopPlayback()
         val s = _uiState.value
+        if (switchTab && s.synthSteps.isEmpty()) {
+            reportMessage("Tap at least one note on the grid before editing.")
+            return
+        }
         viewModelScope.launch {
             val clip = withContext(Dispatchers.Default) {
                 ToneSynthesizer.renderPattern(s.synthName, s.synthSteps, s.synthWaveform, s.synthBpm)
@@ -389,6 +421,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     fun saveAndApply(
         title: String,
         targetType: ToneTargetType,
+        format: ExportFormat = ExportFormat.WAV,
         onNeedContactPicker: (Uri) -> Unit
     ) {
         val state = _uiState.value
@@ -409,14 +442,13 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(isBusy = true, showApplySheet = false, applySheetToneItem = null) }
 
         viewModelScope.launch {
-            val processed = withContext(Dispatchers.Default) {
-                AudioEffectsProcessor.process(source, state.trimRange, state.effects)
-            }
+            val processed = getProcessedClip(source, state.trimRange, state.effects)
             val saveResult = RingtoneRepository.saveClipToMediaStore(
                 context = getApplication(),
                 clip = processed,
                 displayTitle = title,
-                targetType = targetType
+                targetType = targetType,
+                format = format
             )
 
             saveResult.fold(
@@ -509,6 +541,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
                 onSuccess = { clip ->
                     if (!isActive || _uiState.value.playingLibraryUri != item.uri) return@launch
                     previewPlayer.play(
+                        context = getApplication(),
                         clip = clip,
                         scope = viewModelScope,
                         loop = false,

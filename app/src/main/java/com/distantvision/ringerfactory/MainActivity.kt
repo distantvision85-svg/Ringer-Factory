@@ -2,10 +2,13 @@ package com.distantvision.ringerfactory
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +43,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.distantvision.ringerfactory.audio.ExportFormat
 import com.distantvision.ringerfactory.audio.ToneTargetType
 import com.distantvision.ringerfactory.system.RingtoneRepository
 import com.distantvision.ringerfactory.ui.RingerFactoryViewModel
@@ -54,6 +58,10 @@ import com.distantvision.ringerfactory.ui.theme.RingerFactoryTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
         setContent {
             RingerFactoryTheme {
                 RingerFactoryApp()
@@ -62,6 +70,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private data class PendingLegacySave(
+    val title: String,
+    val target: ToneTargetType,
+    val format: ExportFormat
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
@@ -69,15 +83,12 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
-    val playProgress by viewModel.playProgress.collectAsState()
     val isRecording by viewModel.isRecording.collectAsState()
-    val micLevel by viewModel.micLevel.collectAsState()
-    val recordElapsedMs by viewModel.recordElapsedMs.collectAsState()
 
     var canWriteSettings by remember {
         mutableStateOf(RingtoneRepository.canWriteSystemSettings(context))
     }
-    var pendingLegacySave by remember { mutableStateOf<Pair<String, ToneTargetType>?>(null) }
+    var pendingLegacySave by remember { mutableStateOf<PendingLegacySave?>(null) }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -143,6 +154,23 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
         }
     }
 
+    val launchContactFlow: () -> Unit = {
+        val hasWrite = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_CONTACTS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasWrite) {
+            contactPicker.launch(null)
+        } else {
+            contactPermLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_CONTACTS,
+                    Manifest.permission.WRITE_CONTACTS
+                )
+            )
+        }
+    }
+
     val legacyStoragePermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { perms ->
@@ -153,16 +181,10 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
             viewModel.refreshLibrary()
             if (pending != null) {
                 viewModel.saveAndApply(
-                    title = pending.first,
-                    targetType = pending.second,
-                    onNeedContactPicker = {
-                        contactPermLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.READ_CONTACTS,
-                                Manifest.permission.WRITE_CONTACTS
-                            )
-                        )
-                    }
+                    title = pending.title,
+                    targetType = pending.target,
+                    format = pending.format,
+                    onNeedContactPicker = { launchContactFlow() }
                 )
             }
         } else {
@@ -204,7 +226,7 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                 StudioTab.TRIM -> TrimScreen(
                     state = state,
                     isPlaying = isPlaying,
-                    playProgress = playProgress,
+                    playProgressFlow = viewModel.playProgress,
                     onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
                     onTrimChange = viewModel::updateTrimRange,
                     onNudgeStart = viewModel::nudgeTrimStart,
@@ -218,7 +240,7 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                 StudioTab.SYNTH -> SynthScreen(
                     state = state,
                     isPlaying = isPlaying,
-                    playProgress = playProgress,
+                    playProgressFlow = viewModel.playProgress,
                     onToggleStep = viewModel::toggleSynthStep,
                     onWaveformSelect = viewModel::setSynthWaveform,
                     onBpmChange = viewModel::setSynthBpm,
@@ -230,8 +252,8 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                 )
                 StudioTab.RECORD -> RecordScreen(
                     isRecording = isRecording,
-                    micLevel = micLevel,
-                    elapsedMs = recordElapsedMs,
+                    micLevelFlow = viewModel.micLevel,
+                    elapsedMsFlow = viewModel.recordElapsedMs,
                     onStartRecord = {
                         val hasMic = ContextCompat.checkSelfPermission(
                             context,
@@ -251,6 +273,13 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                     onTogglePreview = viewModel::toggleSavedTonePreview,
                     onEdit = viewModel::editSavedTone,
                     onOpenApply = viewModel::openApplySheetForSavedTone,
+                    onShare = { item ->
+                        runCatching {
+                            context.startActivity(RingtoneRepository.createShareToneIntent(item))
+                        }.onFailure {
+                            viewModel.reportMessage("No compatible app found to share audio.")
+                        }
+                    },
                     onDelete = viewModel::deleteSavedTone
                 )
             }
@@ -270,7 +299,7 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
             onRequestWriteSettings = {
                 context.startActivity(RingtoneRepository.createWriteSettingsIntent(context))
             },
-            onApply = { title, target ->
+            onApply = { title, target, format ->
                 val needsLegacyWrite = !isExisting &&
                     RingtoneRepository.needsLegacyStoragePermission() &&
                     ContextCompat.checkSelfPermission(
@@ -278,7 +307,7 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                         Manifest.permission.WRITE_EXTERNAL_STORAGE
                     ) != PackageManager.PERMISSION_GRANTED
                 if (needsLegacyWrite) {
-                    pendingLegacySave = title to target
+                    pendingLegacySave = PendingLegacySave(title, target, format)
                     legacyStoragePermLauncher.launch(
                         arrayOf(
                             Manifest.permission.READ_EXTERNAL_STORAGE,
@@ -289,14 +318,8 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                     viewModel.saveAndApply(
                         title = title,
                         targetType = target,
-                        onNeedContactPicker = {
-                            contactPermLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.READ_CONTACTS,
-                                    Manifest.permission.WRITE_CONTACTS
-                                )
-                            )
-                        }
+                        format = format,
+                        onNeedContactPicker = { launchContactFlow() }
                     )
                 }
             },

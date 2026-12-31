@@ -113,4 +113,12 @@ class AudioEffectsProcessorTest {
         assertEquals(0.5f, updated.endFraction, 1e-5f)
         assertEquals(0.45f, updated.startFraction, 1e-5f)
     }
+
+    @Test
+    fun antiAliasedSpeedUpPreservesConstantSignalWithoutOverflow() {
+        val constant = ShortArray(4410) { 12000.toShort() }
+        val resampled = AudioEffectsProcessor.resampleLinear(constant, rate = 2.0)
+        assertEquals(2205, resampled.size)
+        assertTrue(resampled.all { abs(it.toInt() - 12000) <= 2 })
+    }
 }

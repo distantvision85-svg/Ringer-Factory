@@ -14,14 +14,21 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RingVolume
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -36,8 +43,11 @@ fun LibraryScreen(
     onTogglePreview: (SavedToneItem) -> Unit,
     onEdit: (SavedToneItem) -> Unit,
     onOpenApply: (SavedToneItem) -> Unit,
+    onShare: (SavedToneItem) -> Unit,
     onDelete: (SavedToneItem) -> Unit
 ) {
+    var pendingDelete by remember { mutableStateOf<SavedToneItem?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -68,7 +78,7 @@ fun LibraryScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -94,7 +104,10 @@ fun LibraryScreen(
                                 IconButton(onClick = { onOpenApply(item) }) {
                                     Icon(Icons.Filled.RingVolume, contentDescription = "Apply tone")
                                 }
-                                IconButton(onClick = { onDelete(item) }) {
+                                IconButton(onClick = { onShare(item) }) {
+                                    Icon(Icons.Filled.Share, contentDescription = "Share tone")
+                                }
+                                IconButton(onClick = { pendingDelete = item }) {
                                     Icon(Icons.Filled.Delete, contentDescription = "Delete")
                                 }
                             }
@@ -103,5 +116,31 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    val target = pendingDelete
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete \"${target.title}\"?") },
+            text = {
+                Text("If this tone is currently set as your ringtone, notification, or alarm, Android may revert to the system default.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete = null
+                        onDelete(target)
+                    }
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

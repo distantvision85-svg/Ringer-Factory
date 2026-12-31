@@ -39,13 +39,14 @@ import com.distantvision.ringerfactory.audio.TrimRange
 import com.distantvision.ringerfactory.audio.formatTimeMs
 import com.distantvision.ringerfactory.ui.RingerFactoryUiState
 import com.distantvision.ringerfactory.ui.components.WaveformTrimmer
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
 @Composable
 fun TrimScreen(
     state: RingerFactoryUiState,
     isPlaying: Boolean,
-    playProgress: Float,
+    playProgressFlow: StateFlow<Float>,
     onPickAudio: () -> Unit,
     onTrimChange: (TrimRange) -> Unit,
     onNudgeStart: (Long) -> Unit,
@@ -97,11 +98,15 @@ fun TrimScreen(
             }
         }
 
-        // Interactive Waveform Trimmer
+        // Interactive Waveform Trimmer with fade ramp overlays
+        val fadeInFrac = if (selMs > 0L) (state.effects.fadeInMs.toFloat() / selMs.toFloat()) else 0f
+        val fadeOutFrac = if (selMs > 0L) (state.effects.fadeOutMs.toFloat() / selMs.toFloat()) else 0f
         WaveformTrimmer(
             peaks = state.waveformPeaks,
             trimRange = state.trimRange,
-            playheadFraction = playProgress,
+            fadeInFraction = fadeInFrac,
+            fadeOutFraction = fadeOutFrac,
+            playProgressFlow = playProgressFlow,
             isPlaying = isPlaying,
             onTrimChange = onTrimChange
         )

@@ -1,7 +1,10 @@
 package com.distantvision.ringerfactory.audio
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +18,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Low-latency AudioTrack player for instant previewing of trimmed, synthesized, or recorded PCM clips.
+ * Low-latency AudioTrack player with Android AudioFocus management and instant-flush stop.
  */
 class AudioPreviewPlayer {
 
@@ -28,7 +31,17 @@ class AudioPreviewPlayer {
     private val playbackGen = AtomicLong(0L)
     private var playJob: Job? = null
 
+    @Volatile
+    private var activeTrack: AudioTrack? = null
+
+    @Volatile
+    private var activeAudioManager: AudioManager? = null
+
+    @Volatile
+    private var activeFocusRequest: AudioFocusRequest? = null
+
     fun play(
+        context: Context,
         clip: PcmAudioClip,
         scope: CoroutineScope,
         loop: Boolean = false,
@@ -41,6 +54,25 @@ class AudioPreviewPlayer {
         _isPlaying.value = true
         _progress.value = 0f
 
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(audioAttrs)
+            .setOnAudioFocusChangeListener { change ->
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    stop()
+                }
+            }
+            .build()
+
+        activeAudioManager = audioManager
+        activeFocusRequest = focusRequest
+        runCatching { audioManager?.requestAudioFocus(focusRequest) }
+
         playJob = scope.launch(Dispatchers.IO) {
             val minBufBytes = AudioTrack.getMinBufferSize(
                 clip.sampleRate,
@@ -49,6 +81,7 @@ class AudioPreviewPlayer {
             )
             if (minBufBytes <= 0) {
                 if (playbackGen.get() == gen) {
+                    abandonFocusIfCurrent(focusRequest)
                     _isPlaying.value = false
                     _progress.value = 0f
                 }
@@ -58,12 +91,7 @@ class AudioPreviewPlayer {
             val bufferBytes = maxOf(minBufBytes * 2, 4096)
             val track = runCatching {
                 AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
+                    .setAudioAttributes(audioAttrs)
                     .setAudioFormat(
                         AudioFormat.Builder()
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -79,12 +107,14 @@ class AudioPreviewPlayer {
             if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
                 runCatching { track?.release() }
                 if (playbackGen.get() == gen) {
+                    abandonFocusIfCurrent(focusRequest)
                     _isPlaying.value = false
                     _progress.value = 0f
                 }
                 return@launch
             }
 
+            activeTrack = track
             var completedNaturally = false
             try {
                 track.play()
@@ -118,9 +148,13 @@ class AudioPreviewPlayer {
             } catch (_: Throwable) {
                 // Ignore AudioTrack runtime interruption during stop/release
             } finally {
+                if (activeTrack === track) {
+                    activeTrack = null
+                }
                 runCatching { track.stop() }
                 runCatching { track.release() }
                 if (playbackGen.get() == gen) {
+                    abandonFocusIfCurrent(focusRequest)
                     _isPlaying.value = false
                     _progress.value = 0f
                     if (completedNaturally) {
@@ -133,9 +167,24 @@ class AudioPreviewPlayer {
 
     fun stop() {
         playbackGen.incrementAndGet()
+        val track = activeTrack
+        activeTrack = null
+        runCatching { track?.pause() }
+        runCatching { track?.flush() }
         playJob?.cancel()
         playJob = null
+        val req = activeFocusRequest
+        if (req != null) {
+            abandonFocusIfCurrent(req)
+        }
         _isPlaying.value = false
         _progress.value = 0f
+    }
+
+    private fun abandonFocusIfCurrent(request: AudioFocusRequest) {
+        if (activeFocusRequest === request) {
+            runCatching { activeAudioManager?.abandonAudioFocusRequest(request) }
+            activeFocusRequest = null
+        }
     }
 }

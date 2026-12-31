@@ -1,6 +1,5 @@
 package com.distantvision.ringerfactory.audio
 
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -19,30 +18,26 @@ object WavCodec {
         val dataSize = samples.size * 2
         val chunkSize = 36 + dataSize
 
-        val out = ByteArrayOutputStream(44 + dataSize)
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray(Charsets.US_ASCII))
-            putInt(chunkSize)
-            put("WAVE".toByteArray(Charsets.US_ASCII))
-            put("fmt ".toByteArray(Charsets.US_ASCII))
-            putInt(16) // PCM subchunk size
-            putShort(PCM_AUDIO_FORMAT.toShort()) // PCM format
-            putShort(numChannels.toShort())
-            putInt(sampleRate)
-            putInt(byteRate)
-            putShort(blockAlign.toShort())
-            putShort(bitsPerSample.toShort())
-            put("data".toByteArray(Charsets.US_ASCII))
-            putInt(dataSize)
-        }
-        out.write(header.array())
-
-        val dataBuf = ByteBuffer.allocate(dataSize).order(ByteOrder.LITTLE_ENDIAN)
+        // Single pre-sized allocation avoids 3x ByteArrayOutputStream copying overhead
+        val out = ByteArray(44 + dataSize)
+        val buf = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        buf.put('R'.code.toByte()).put('I'.code.toByte()).put('F'.code.toByte()).put('F'.code.toByte())
+        buf.putInt(chunkSize)
+        buf.put('W'.code.toByte()).put('A'.code.toByte()).put('V'.code.toByte()).put('E'.code.toByte())
+        buf.put('f'.code.toByte()).put('m'.code.toByte()).put('t'.code.toByte()).put(' '.code.toByte())
+        buf.putInt(16) // PCM subchunk size
+        buf.putShort(PCM_AUDIO_FORMAT.toShort())
+        buf.putShort(numChannels.toShort())
+        buf.putInt(sampleRate)
+        buf.putInt(byteRate)
+        buf.putShort(blockAlign.toShort())
+        buf.putShort(bitsPerSample.toShort())
+        buf.put('d'.code.toByte()).put('a'.code.toByte()).put('t'.code.toByte()).put('a'.code.toByte())
+        buf.putInt(dataSize)
         for (s in samples) {
-            dataBuf.putShort(s)
+            buf.putShort(s)
         }
-        out.write(dataBuf.array())
-        return out.toByteArray()
+        return out
     }
 
     /**

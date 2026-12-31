@@ -21,6 +21,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,12 +34,13 @@ import com.distantvision.ringerfactory.audio.formatTimeMs
 import com.distantvision.ringerfactory.ui.theme.ForgedAmber
 import com.distantvision.ringerfactory.ui.theme.RecordCoral
 import com.distantvision.ringerfactory.ui.theme.StudioPanel
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun RecordScreen(
     isRecording: Boolean,
-    micLevel: Float,
-    elapsedMs: Long,
+    micLevelFlow: StateFlow<Float>,
+    elapsedMsFlow: StateFlow<Long>,
     onStartRecord: () -> Unit,
     onStopRecord: () -> Unit
 ) {
@@ -53,29 +56,10 @@ fun RecordScreen(
             style = MaterialTheme.typography.titleLarge
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = formatTimeMs(elapsedMs),
-            style = MaterialTheme.typography.displaySmall,
-            color = if (isRecording) RecordCoral else MaterialTheme.colorScheme.primary
-        )
+        RecordTimerText(isRecording = isRecording, elapsedMsFlow = elapsedMsFlow)
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Live horizontal VU meter
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(StudioPanel)
-        ) {
-            val fillWidth = size.width * micLevel.coerceIn(0f, 1f)
-            drawRoundRect(
-                color = if (micLevel > 0.8f) RecordCoral else ForgedAmber,
-                topLeft = Offset.Zero,
-                size = Size(fillWidth, size.height),
-                cornerRadius = CornerRadius(12f, 12f)
-            )
-        }
+        LiveVuMeter(micLevelFlow = micLevelFlow)
 
         Spacer(modifier = Modifier.height(36.dp))
 
@@ -103,6 +87,40 @@ fun RecordScreen(
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun RecordTimerText(
+    isRecording: Boolean,
+    elapsedMsFlow: StateFlow<Long>
+) {
+    val elapsedMs by elapsedMsFlow.collectAsState()
+    Text(
+        text = formatTimeMs(elapsedMs),
+        style = MaterialTheme.typography.displaySmall,
+        color = if (isRecording) RecordCoral else MaterialTheme.colorScheme.primary
+    )
+}
+
+@Composable
+private fun LiveVuMeter(micLevelFlow: StateFlow<Float>) {
+    val micLevel by micLevelFlow.collectAsState()
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(StudioPanel)
+    ) {
+        val fillWidth = size.width * micLevel.coerceIn(0f, 1f)
+        val cornerPx = 10.dp.toPx()
+        drawRoundRect(
+            color = if (micLevel > 0.8f) RecordCoral else ForgedAmber,
+            topLeft = Offset.Zero,
+            size = Size(fillWidth, size.height),
+            cornerRadius = CornerRadius(cornerPx, cornerPx)
         )
     }
 }

@@ -11,6 +11,8 @@ import android.os.Environment
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import com.distantvision.ringerfactory.audio.AudioEncoder
+import com.distantvision.ringerfactory.audio.ExportFormat
 import com.distantvision.ringerfactory.audio.PcmAudioClip
 import com.distantvision.ringerfactory.audio.ToneTargetType
 import com.distantvision.ringerfactory.audio.WavCodec
@@ -29,8 +31,8 @@ data class SavedToneItem(
 )
 
 /**
- * Handles MediaStore export, WRITE_SETTINGS checks, default system tone assignment,
- * per-contact ringtone assignment, and listing saved Ringer-Factory audio entries.
+ * Handles MediaStore export (WAV or M4A), WRITE_SETTINGS checks, default system tone assignment,
+ * per-contact ringtone assignment, sharing, and listing saved Ringer-Factory audio entries.
  */
 object RingtoneRepository {
 
@@ -43,18 +45,41 @@ object RingtoneRepository {
     fun createWriteSettingsIntent(context: Context): Intent =
         Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
 
+    fun createShareToneIntent(item: SavedToneItem): Intent =
+        Intent.createChooser(
+            Intent(Intent.ACTION_SEND).apply {
+                type = "audio/*"
+                putExtra(Intent.EXTRA_STREAM, item.uri)
+                putExtra(Intent.EXTRA_SUBJECT, item.title)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            },
+            "Share \"${item.title}\""
+        )
+
     suspend fun saveClipToMediaStore(
         context: Context,
         clip: PcmAudioClip,
         displayTitle: String,
-        targetType: ToneTargetType
+        targetType: ToneTargetType,
+        format: ExportFormat = ExportFormat.WAV
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
             val safeName = displayTitle.trim()
                 .replace(Regex("[^A-Za-z0-9 _-]"), "")
                 .ifBlank { "RingerFactory_${System.currentTimeMillis()}" }
-            val fileName = "$safeName.wav"
-            val wavBytes = WavCodec.encode(clip.samples, clip.sampleRate)
+
+            val (actualFormat, encodedBytes) = if (format == ExportFormat.M4A) {
+                val m4a = AudioEncoder.encodeM4aBytes(context, clip).getOrNull()
+                if (m4a != null) {
+                    ExportFormat.M4A to m4a
+                } else {
+                    ExportFormat.WAV to WavCodec.encode(clip.samples, clip.sampleRate)
+                }
+            } else {
+                ExportFormat.WAV to WavCodec.encode(clip.samples, clip.sampleRate)
+            }
+
+            val fileName = "$safeName.${actualFormat.extension}"
 
             val isRingtone = targetType == ToneTargetType.RINGTONE || targetType == ToneTargetType.CONTACT
             val isNotification = targetType == ToneTargetType.NOTIFICATION
@@ -70,7 +95,7 @@ object RingtoneRepository {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.TITLE, safeName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "audio/wav")
+                put(MediaStore.MediaColumns.MIME_TYPE, actualFormat.mimeType)
                 put(MediaStore.Audio.Media.ARTIST, FOLDER_TAG)
                 put(MediaStore.Audio.Media.DURATION, clip.durationMs)
                 put(MediaStore.Audio.Media.IS_RINGTONE, isRingtone)
@@ -88,7 +113,7 @@ object RingtoneRepository {
 
                 try {
                     resolver.openOutputStream(uri)?.use { stream ->
-                        stream.write(wavBytes)
+                        stream.write(encodedBytes)
                         stream.flush()
                     } ?: error("Failed to open MediaStore output stream.")
 
@@ -107,11 +132,11 @@ object RingtoneRepository {
                 val appDir = File(baseDir, FOLDER_TAG).apply { mkdirs() }
                 val candidate = File(appDir, fileName)
                 val outFile = if (candidate.exists()) {
-                    File(appDir, "${safeName}_${System.currentTimeMillis()}.wav")
+                    File(appDir, "${safeName}_${System.currentTimeMillis()}.${actualFormat.extension}")
                 } else {
                     candidate
                 }
-                FileOutputStream(outFile).use { it.write(wavBytes) }
+                FileOutputStream(outFile).use { it.write(encodedBytes) }
 
                 @Suppress("DEPRECATION")
                 values.put(MediaStore.MediaColumns.DATA, outFile.absolutePath)

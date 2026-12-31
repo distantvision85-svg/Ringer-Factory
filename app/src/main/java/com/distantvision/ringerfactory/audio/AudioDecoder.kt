@@ -1,6 +1,7 @@
 package com.distantvision.ringerfactory.audio
 
 import android.content.Context
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -69,6 +70,11 @@ object AudioDecoder {
                 val mime = format.getString(MediaFormat.KEY_MIME)!!
                 var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
                 var channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                var pcmEncoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                    format.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                } else {
+                    AudioFormat.ENCODING_PCM_16BIT
+                }
 
                 codec = MediaCodec.createDecoderByType(mime).apply {
                     configure(format, null, null, 0)
@@ -107,23 +113,58 @@ object AudioDecoder {
                             if (outBuf != null && bufferInfo.size > 0) {
                                 outBuf.position(bufferInfo.offset)
                                 outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                                val shortBuf = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                                val totalShorts = shortBuf.remaining()
-                                val frames = totalShorts / channelCount
-                                val framesToTake = minOf(frames, maxMonoSamples - pcmCount)
-                                if (pcmCount + framesToTake > pcmBuf.size) {
-                                    val newCap = minOf(
-                                        maxMonoSamples,
-                                        maxOf(pcmBuf.size * 2, pcmCount + framesToTake)
-                                    )
-                                    pcmBuf = pcmBuf.copyOf(newCap)
-                                }
-                                for (f in 0 until framesToTake) {
-                                    var sum = 0
-                                    for (c in 0 until channelCount) {
-                                        sum += shortBuf.get().toInt()
+                                val slice = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN)
+                                when (pcmEncoding) {
+                                    AudioFormat.ENCODING_PCM_FLOAT -> {
+                                        val floatBuf = slice.asFloatBuffer()
+                                        val frames = floatBuf.remaining() / channelCount
+                                        val framesToTake = minOf(frames, maxMonoSamples - pcmCount)
+                                        if (pcmCount + framesToTake > pcmBuf.size) {
+                                            val newCap = minOf(maxMonoSamples, maxOf(pcmBuf.size * 2, pcmCount + framesToTake))
+                                            pcmBuf = pcmBuf.copyOf(newCap)
+                                        }
+                                        for (f in 0 until framesToTake) {
+                                            var sum = 0f
+                                            for (c in 0 until channelCount) {
+                                                sum += floatBuf.get()
+                                            }
+                                            val mono = (sum / channelCount).coerceIn(-1f, 1f)
+                                            pcmBuf[pcmCount++] = (mono * 32767f).toInt()
+                                                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                                .toShort()
+                                        }
                                     }
-                                    pcmBuf[pcmCount++] = (sum / channelCount).toShort()
+                                    AudioFormat.ENCODING_PCM_8BIT -> {
+                                        val frames = slice.remaining() / channelCount
+                                        val framesToTake = minOf(frames, maxMonoSamples - pcmCount)
+                                        if (pcmCount + framesToTake > pcmBuf.size) {
+                                            val newCap = minOf(maxMonoSamples, maxOf(pcmBuf.size * 2, pcmCount + framesToTake))
+                                            pcmBuf = pcmBuf.copyOf(newCap)
+                                        }
+                                        for (f in 0 until framesToTake) {
+                                            var sum = 0
+                                            for (c in 0 until channelCount) {
+                                                sum += ((slice.get().toInt() and 0xFF) - 128) shl 8
+                                            }
+                                            pcmBuf[pcmCount++] = (sum / channelCount).toShort()
+                                        }
+                                    }
+                                    else -> {
+                                        val shortBuf = slice.asShortBuffer()
+                                        val frames = shortBuf.remaining() / channelCount
+                                        val framesToTake = minOf(frames, maxMonoSamples - pcmCount)
+                                        if (pcmCount + framesToTake > pcmBuf.size) {
+                                            val newCap = minOf(maxMonoSamples, maxOf(pcmBuf.size * 2, pcmCount + framesToTake))
+                                            pcmBuf = pcmBuf.copyOf(newCap)
+                                        }
+                                        for (f in 0 until framesToTake) {
+                                            var sum = 0
+                                            for (c in 0 until channelCount) {
+                                                sum += shortBuf.get().toInt()
+                                            }
+                                            pcmBuf[pcmCount++] = (sum / channelCount).toShort()
+                                        }
+                                    }
                                 }
                             }
                             codec.releaseOutputBuffer(outIdx, false)
@@ -140,6 +181,9 @@ object AudioDecoder {
                             }
                             if (outFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                                 channelCount = outFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                            }
+                            if (outFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                                pcmEncoding = outFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
                             }
                         }
                         else -> {

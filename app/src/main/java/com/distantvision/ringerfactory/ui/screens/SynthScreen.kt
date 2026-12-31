@@ -33,9 +33,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.distantvision.ringerfactory.audio.SynthPreset
 import com.distantvision.ringerfactory.audio.SynthScale
@@ -46,13 +49,14 @@ import com.distantvision.ringerfactory.ui.theme.ForgedAmber
 import com.distantvision.ringerfactory.ui.theme.SignalCyan
 import com.distantvision.ringerfactory.ui.theme.StudioOutline
 import com.distantvision.ringerfactory.ui.theme.StudioPanel
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
 @Composable
 fun SynthScreen(
     state: RingerFactoryUiState,
     isPlaying: Boolean,
-    playProgress: Float,
+    playProgressFlow: StateFlow<Float>,
     onToggleStep: (row: Int, col: Int) -> Unit,
     onWaveformSelect: (SynthWaveform) -> Unit,
     onBpmChange: (Int) -> Unit,
@@ -62,12 +66,6 @@ fun SynthScreen(
     onPreview: () -> Unit,
     onSendToEditor: () -> Unit
 ) {
-    val activeStepCol = if (isPlaying) {
-        ToneSynthesizer.stepPlayheadIndex(playProgress, state.synthBpm)
-    } else {
-        -1
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -128,55 +126,14 @@ fun SynthScreen(
             valueRange = 60f..200f
         )
 
-        // 8-note x 16-step melody grid with live playhead highlight and 40dp cells
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (row in 0 until ToneSynthesizer.NUM_ROWS) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = SynthScale.noteNames[row],
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.width(28.dp)
-                        )
-                        for (col in 0 until ToneSynthesizer.NUM_STEPS) {
-                            val active = (row to col) in state.synthSteps
-                            val isPlayhead = col == activeStepCol
-                            val isBeatMarker = col % 4 == 0
-                            val cellBg = when {
-                                active && isPlayhead -> SignalCyan
-                                active -> ForgedAmber
-                                isPlayhead -> SignalCyan.copy(alpha = 0.22f)
-                                else -> StudioPanel
-                            }
-                            val borderColor = when {
-                                isPlayhead -> SignalCyan
-                                active -> ForgedAmber
-                                else -> StudioOutline
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(cellBg)
-                                    .border(
-                                        width = if (isPlayhead || isBeatMarker) 1.5.dp else 1.dp,
-                                        color = borderColor,
-                                        shape = RoundedCornerShape(8.dp)
-                                    )
-                                    .clickable { onToggleStep(row, col) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        // Isolated grid composable so playhead ticks only recompose the grid
+        SynthStepGrid(
+            activeSteps = state.synthSteps,
+            bpm = state.synthBpm,
+            isPlaying = isPlaying,
+            playProgressFlow = playProgressFlow,
+            onToggleStep = onToggleStep
+        )
 
         // Actions
         Row(
@@ -214,6 +171,89 @@ fun SynthScreen(
                 Icon(Icons.Filled.Edit, contentDescription = null)
                 Spacer(modifier = Modifier.padding(3.dp))
                 Text("Edit")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SynthStepGrid(
+    activeSteps: Set<Pair<Int, Int>>,
+    bpm: Int,
+    isPlaying: Boolean,
+    playProgressFlow: StateFlow<Float>,
+    onToggleStep: (row: Int, col: Int) -> Unit
+) {
+    val playProgress by playProgressFlow.collectAsState()
+    val activeStepCol = if (isPlaying) {
+        ToneSynthesizer.stepPlayheadIndex(playProgress, bpm)
+    } else {
+        -1
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Beat ruler header (1..4 on downbeats, dots on subdivisions)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Spacer(modifier = Modifier.width(28.dp))
+                for (col in 0 until ToneSynthesizer.NUM_STEPS) {
+                    val label = if (col % 4 == 0) "${(col / 4) + 1}" else "·"
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (col == activeStepCol) SignalCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(40.dp)
+                    )
+                }
+            }
+
+            for (row in 0 until ToneSynthesizer.NUM_ROWS) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = SynthScale.noteNames[row],
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.width(28.dp)
+                    )
+                    for (col in 0 until ToneSynthesizer.NUM_STEPS) {
+                        val active = (row to col) in activeSteps
+                        val isPlayhead = col == activeStepCol
+                        val isBeatMarker = col % 4 == 0
+                        val cellBg = when {
+                            active && isPlayhead -> SignalCyan
+                            active -> ForgedAmber
+                            isPlayhead -> SignalCyan.copy(alpha = 0.22f)
+                            else -> StudioPanel
+                        }
+                        val borderColor = when {
+                            isPlayhead -> SignalCyan
+                            active -> ForgedAmber
+                            else -> StudioOutline
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(cellBg)
+                                .border(
+                                    width = if (isPlayhead || isBeatMarker) 1.5.dp else 1.dp,
+                                    color = borderColor,
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .clickable { onToggleStep(row, col) }
+                        )
+                    }
+                }
             }
         }
     }

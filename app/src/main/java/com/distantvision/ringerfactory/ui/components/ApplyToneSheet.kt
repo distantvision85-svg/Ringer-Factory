@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.RingVolume
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.distantvision.ringerfactory.audio.ExportFormat
 import com.distantvision.ringerfactory.audio.ToneTargetType
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -40,10 +42,11 @@ fun ApplyToneSheet(
     canWriteSettings: Boolean,
     isBusy: Boolean,
     onRequestWriteSettings: () -> Unit,
-    onApply: (title: String, targetType: ToneTargetType) -> Unit,
+    onApply: (title: String, targetType: ToneTargetType, format: ExportFormat) -> Unit,
     onDismiss: () -> Unit
 ) {
     var title by remember(initialTitle) { mutableStateOf(initialTitle) }
+    var exportFormat by remember { mutableStateOf(ExportFormat.WAV) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -71,6 +74,15 @@ fun ApplyToneSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ExportFormat.entries.forEach { fmt ->
+                        FilterChip(
+                            selected = exportFormat == fmt,
+                            onClick = { exportFormat = fmt },
+                            label = { Text(fmt.label) }
+                        )
+                    }
+                }
             }
 
             if (!canWriteSettings) {
@@ -103,28 +115,28 @@ fun ApplyToneSheet(
                 label = "Set as Default Ringtone",
                 enabled = !isBusy,
                 primary = true,
-                onClick = { onApply(title, ToneTargetType.RINGTONE) }
+                onClick = { onApply(title, ToneTargetType.RINGTONE, exportFormat) }
             )
             ApplyOptionRow(
                 icon = Icons.Filled.Notifications,
                 label = "Set as Notification Sound",
                 enabled = !isBusy,
                 primary = false,
-                onClick = { onApply(title, ToneTargetType.NOTIFICATION) }
+                onClick = { onApply(title, ToneTargetType.NOTIFICATION, exportFormat) }
             )
             ApplyOptionRow(
                 icon = Icons.Filled.Alarm,
                 label = "Set as Alarm Sound",
                 enabled = !isBusy,
                 primary = false,
-                onClick = { onApply(title, ToneTargetType.ALARM) }
+                onClick = { onApply(title, ToneTargetType.ALARM, exportFormat) }
             )
             ApplyOptionRow(
                 icon = Icons.Filled.Person,
                 label = "Assign to a Specific Contact",
                 enabled = !isBusy,
                 primary = false,
-                onClick = { onApply(title, ToneTargetType.CONTACT) }
+                onClick = { onApply(title, ToneTargetType.CONTACT, exportFormat) }
             )
 
             Spacer(modifier = Modifier.height(16.dp))

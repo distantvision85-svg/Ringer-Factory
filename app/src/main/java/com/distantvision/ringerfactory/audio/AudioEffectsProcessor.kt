@@ -110,16 +110,41 @@ object AudioEffectsProcessor {
         if (input.isEmpty()) return ShortArray(0)
         if (abs(rate - 1.0) < 1e-4) return input.copyOf()
 
-        val outLen = max(1, (input.size / rate).roundToInt())
+        // Apply a lightweight triangular anti-aliasing filter before downsampling (rate > 1.05)
+        val source = if (rate > 1.05) antiAliasFilter(input, rate) else input
+
+        val outLen = max(1, (source.size / rate).roundToInt())
         val out = ShortArray(outLen)
-        val lastIdx = input.size - 1
+        val lastIdx = source.size - 1
         for (i in 0 until outLen) {
             val srcPos = i * rate
             val idx0 = srcPos.toInt().coerceIn(0, lastIdx)
             val idx1 = min(lastIdx, idx0 + 1)
             val frac = srcPos - idx0
-            val interpolated = input[idx0] * (1.0 - frac) + input[idx1] * frac
+            val interpolated = source[idx0] * (1.0 - frac) + source[idx1] * frac
             out[i] = interpolated.roundToInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                .toShort()
+        }
+        return out
+    }
+
+    /** Fast triangular-window low-pass filter to suppress high-frequency aliasing on speed-up. */
+    private fun antiAliasFilter(input: ShortArray, rate: Double): ShortArray {
+        val radius = rate.roundToInt().coerceIn(1, 4)
+        val out = ShortArray(input.size)
+        val lastIdx = input.size - 1
+        for (i in input.indices) {
+            var acc = 0.0
+            var weightSum = 0.0
+            val start = max(0, i - radius)
+            val end = min(lastIdx, i + radius)
+            for (k in start..end) {
+                val w = (radius + 1 - abs(k - i)).toDouble()
+                acc += input[k] * w
+                weightSum += w
+            }
+            out[i] = (acc / weightSum).roundToInt()
                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                 .toShort()
         }

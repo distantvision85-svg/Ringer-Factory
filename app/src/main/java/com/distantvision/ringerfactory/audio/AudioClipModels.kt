@@ -12,6 +12,11 @@ enum class ToneTargetType(val label: String) {
     CONTACT("Contact Ringtone")
 }
 
+enum class ExportFormat(val label: String, val extension: String, val mimeType: String) {
+    WAV("WAV (Lossless)", "wav", "audio/wav"),
+    M4A("M4A (Compact)", "m4a", "audio/mp4")
+}
+
 enum class SynthWaveform(val label: String) {
     SINE("Sine"),
     TRIANGLE("Triangle"),
