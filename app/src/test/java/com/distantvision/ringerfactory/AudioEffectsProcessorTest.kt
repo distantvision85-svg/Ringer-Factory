@@ -68,4 +68,29 @@ class AudioEffectsProcessorTest {
         assertEquals(8, singlePeaks.size)
         assertTrue(singlePeaks.all { it in 0f..1f })
     }
+
+    @Test
+    fun normalizeBoostsQuietAudioWithoutClipping() {
+        val quiet = ShortArray(4410) { 2000.toShort() }
+        val clip = PcmAudioClip("Quiet", quiet, DEFAULT_SAMPLE_RATE)
+        val processed = AudioEffectsProcessor.process(
+            clip = clip,
+            trimRange = TrimRange(0f, 1f),
+            effects = AudioEffectsConfig(fadeInMs = 0, fadeOutMs = 0, gainDb = 0f, normalize = true)
+        )
+        val peak = processed.samples.maxOf { abs(it.toInt()) }
+        assertTrue("Normalized peak should be near -1 dBFS (~29200), got $peak", peak in 27000..32000)
+    }
+
+    @Test
+    fun normalizeHandlesPureSilenceSafely() {
+        val silence = ShortArray(1000) { 0 }
+        val clip = PcmAudioClip("Silent", silence, DEFAULT_SAMPLE_RATE)
+        val processed = AudioEffectsProcessor.process(
+            clip = clip,
+            trimRange = TrimRange(0f, 1f),
+            effects = AudioEffectsConfig(fadeInMs = 0, fadeOutMs = 0, gainDb = 6f, normalize = true)
+        )
+        assertTrue(processed.samples.all { it == 0.toShort() })
+    }
 }

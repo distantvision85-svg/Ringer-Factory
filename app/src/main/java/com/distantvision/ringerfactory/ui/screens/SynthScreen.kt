@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
@@ -42,6 +43,7 @@ import com.distantvision.ringerfactory.audio.SynthWaveform
 import com.distantvision.ringerfactory.audio.ToneSynthesizer
 import com.distantvision.ringerfactory.ui.RingerFactoryUiState
 import com.distantvision.ringerfactory.ui.theme.ForgedAmber
+import com.distantvision.ringerfactory.ui.theme.SignalCyan
 import com.distantvision.ringerfactory.ui.theme.StudioOutline
 import com.distantvision.ringerfactory.ui.theme.StudioPanel
 import kotlin.math.roundToInt
@@ -50,14 +52,22 @@ import kotlin.math.roundToInt
 fun SynthScreen(
     state: RingerFactoryUiState,
     isPlaying: Boolean,
+    playProgress: Float,
     onToggleStep: (row: Int, col: Int) -> Unit,
     onWaveformSelect: (SynthWaveform) -> Unit,
     onBpmChange: (Int) -> Unit,
     onPresetSelect: (SynthPreset) -> Unit,
+    onRandomizeGrid: () -> Unit,
     onClearGrid: () -> Unit,
     onPreview: () -> Unit,
     onSendToEditor: () -> Unit
 ) {
+    val activeStepCol = if (isPlaying) {
+        (playProgress * ToneSynthesizer.NUM_STEPS).toInt().coerceIn(0, ToneSynthesizer.NUM_STEPS - 1)
+    } else {
+        -1
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -118,7 +128,7 @@ fun SynthScreen(
             valueRange = 60f..200f
         )
 
-        // 8-note x 16-step melody grid (horizontally scrollable for comfortable touch targets)
+        // 8-note x 16-step melody grid with live playhead highlight and 40dp cells
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -137,15 +147,27 @@ fun SynthScreen(
                         )
                         for (col in 0 until ToneSynthesizer.NUM_STEPS) {
                             val active = (row to col) in state.synthSteps
+                            val isPlayhead = col == activeStepCol
                             val isBeatMarker = col % 4 == 0
+                            val cellBg = when {
+                                active && isPlayhead -> SignalCyan
+                                active -> ForgedAmber
+                                isPlayhead -> SignalCyan.copy(alpha = 0.22f)
+                                else -> StudioPanel
+                            }
+                            val borderColor = when {
+                                isPlayhead -> SignalCyan
+                                active -> ForgedAmber
+                                else -> StudioOutline
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(40.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) ForgedAmber else StudioPanel)
+                                    .background(cellBg)
                                     .border(
-                                        width = if (isBeatMarker) 1.5.dp else 1.dp,
-                                        color = if (active) ForgedAmber else StudioOutline,
+                                        width = if (isPlayhead || isBeatMarker) 1.5.dp else 1.dp,
+                                        color = borderColor,
                                         shape = RoundedCornerShape(8.dp)
                                     )
                                     .clickable { onToggleStep(row, col) }
@@ -159,7 +181,7 @@ fun SynthScreen(
         // Actions
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilledTonalButton(
                 onClick = onPreview,
@@ -172,6 +194,12 @@ fun SynthScreen(
                 Text(if (isPlaying) "Stop" else "Play")
             }
             OutlinedButton(
+                onClick = onRandomizeGrid,
+                modifier = Modifier.height(50.dp)
+            ) {
+                Icon(Icons.Filled.Casino, contentDescription = "Randomize melody")
+            }
+            OutlinedButton(
                 onClick = onClearGrid,
                 modifier = Modifier.height(50.dp)
             ) {
@@ -180,12 +208,12 @@ fun SynthScreen(
             Button(
                 onClick = onSendToEditor,
                 modifier = Modifier
-                    .weight(1.3f)
+                    .weight(1.25f)
                     .height(50.dp)
             ) {
                 Icon(Icons.Filled.Edit, contentDescription = null)
                 Spacer(modifier = Modifier.padding(3.dp))
-                Text("Edit & Apply")
+                Text("Edit")
             }
         }
     }

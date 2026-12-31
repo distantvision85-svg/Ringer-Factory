@@ -2,6 +2,7 @@ package com.distantvision.ringerfactory.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -23,13 +25,17 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.distantvision.ringerfactory.audio.AudioEffectsConfig
+import com.distantvision.ringerfactory.audio.TrimRange
 import com.distantvision.ringerfactory.audio.formatTimeMs
 import com.distantvision.ringerfactory.ui.RingerFactoryUiState
 import com.distantvision.ringerfactory.ui.components.WaveformTrimmer
@@ -41,8 +47,11 @@ fun TrimScreen(
     isPlaying: Boolean,
     playProgress: Float,
     onPickAudio: () -> Unit,
-    onTrimChange: (com.distantvision.ringerfactory.audio.TrimRange) -> Unit,
+    onTrimChange: (TrimRange) -> Unit,
+    onNudgeStart: (Long) -> Unit,
+    onNudgeEnd: (Long) -> Unit,
     onEffectsChange: ((AudioEffectsConfig) -> AudioEffectsConfig) -> Unit,
+    onResetEffects: () -> Unit,
     onTogglePreview: () -> Unit,
     onToggleLoop: () -> Unit,
     onSaveAndApply: () -> Unit
@@ -79,6 +88,7 @@ fun TrimScreen(
             }
             FilledTonalButton(
                 onClick = onPickAudio,
+                enabled = !state.isBusy,
                 modifier = Modifier.height(48.dp)
             ) {
                 Icon(Icons.Filled.AudioFile, contentDescription = null)
@@ -96,6 +106,26 @@ fun TrimScreen(
             onTrimChange = onTrimChange
         )
 
+        // Fine-nudge Start / End controls (-0.1s / +0.1s)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NudgeGroup(
+                label = "Start",
+                enabled = clip != null,
+                onMinus = { onNudgeStart(-100L) },
+                onPlus = { onNudgeStart(100L) }
+            )
+            NudgeGroup(
+                label = "End",
+                enabled = clip != null,
+                onMinus = { onNudgeEnd(-100L) },
+                onPlus = { onNudgeEnd(100L) }
+            )
+        }
+
         // Transport bar
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -104,7 +134,7 @@ fun TrimScreen(
         ) {
             FilledTonalButton(
                 onClick = onTogglePreview,
-                enabled = clip != null,
+                enabled = clip != null && !state.isBusy,
                 modifier = Modifier
                     .weight(1f)
                     .height(52.dp)
@@ -142,7 +172,38 @@ fun TrimScreen(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Studio FX Rack", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Studio FX Rack", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = onResetEffects) {
+                        Icon(Icons.Filled.RestartAlt, contentDescription = null)
+                        Spacer(modifier = Modifier.padding(2.dp))
+                        Text("Reset FX")
+                    }
+                }
+
+                // Auto-Normalize toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-Normalize (-1 dB)", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Balances quiet recordings before volume boost",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.effects.normalize,
+                        onCheckedChange = { checked -> onEffectsChange { it.copy(normalize = checked) } }
+                    )
+                }
 
                 FxSliderRow(
                     label = "Fade In",
@@ -166,20 +227,55 @@ fun TrimScreen(
                     onValueChange = { v -> onEffectsChange { it.copy(gainDb = v) } }
                 )
                 FxSliderRow(
-                    label = "Speed",
+                    label = "Tape Speed (varispeed)",
                     valueText = "%.2fx".format(state.effects.speedFactor),
                     value = state.effects.speedFactor,
                     valueRange = 0.5f..2.0f,
                     onValueChange = { v -> onEffectsChange { it.copy(speedFactor = v) } }
                 )
                 FxSliderRow(
-                    label = "Pitch Shift",
+                    label = "Pitch Tune (varispeed)",
                     valueText = "%+.1f st".format(state.effects.pitchSemitones),
                     value = state.effects.pitchSemitones,
                     valueRange = -12f..12f,
                     onValueChange = { v -> onEffectsChange { it.copy(pitchSemitones = v) } }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun NudgeGroup(
+    label: String,
+    enabled: Boolean,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedButton(
+            onClick = onMinus,
+            enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.height(40.dp)
+        ) {
+            Text("-0.1s", style = MaterialTheme.typography.labelMedium)
+        }
+        OutlinedButton(
+            onClick = onPlus,
+            enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.height(40.dp)
+        ) {
+            Text("+0.1s", style = MaterialTheme.typography.labelMedium)
         }
     }
 }

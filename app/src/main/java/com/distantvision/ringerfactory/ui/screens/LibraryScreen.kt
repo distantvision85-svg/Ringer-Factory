@@ -1,5 +1,6 @@
 package com.distantvision.ringerfactory.ui.screens
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,8 +11,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RingVolume
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -22,15 +25,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.distantvision.ringerfactory.audio.ToneTargetType
 import com.distantvision.ringerfactory.audio.formatTimeMs
 import com.distantvision.ringerfactory.system.SavedToneItem
+import com.distantvision.ringerfactory.ui.theme.ForgedAmber
 
 @Composable
 fun LibraryScreen(
     tones: List<SavedToneItem>,
-    onPreview: (SavedToneItem) -> Unit,
-    onApplyDefault: (SavedToneItem, ToneTargetType) -> Unit,
+    playingUri: Uri?,
+    onTogglePreview: (SavedToneItem) -> Unit,
+    onEdit: (SavedToneItem) -> Unit,
+    onOpenApply: (SavedToneItem) -> Unit,
     onDelete: (SavedToneItem) -> Unit
 ) {
     Column(
@@ -50,6 +55,7 @@ fun LibraryScreen(
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(tones, key = { it.uri.toString() }) { item ->
+                    val isThisPlaying = playingUri == item.uri
                     val badge = when {
                         item.isAlarm -> "Alarm"
                         item.isNotification -> "Notification"
@@ -71,23 +77,21 @@ fun LibraryScreen(
                                 Text(
                                     "$badge • ${formatTimeMs(item.durationMs)}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (isThisPlaying) ForgedAmber else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Row {
-                                IconButton(onClick = { onPreview(item) }) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = "Preview")
+                                IconButton(onClick = { onTogglePreview(item) }) {
+                                    Icon(
+                                        imageVector = if (isThisPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                                        contentDescription = if (isThisPlaying) "Stop" else "Preview",
+                                        tint = if (isThisPlaying) ForgedAmber else MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
-                                IconButton(
-                                    onClick = {
-                                        val target = when {
-                                            item.isAlarm -> ToneTargetType.ALARM
-                                            item.isNotification -> ToneTargetType.NOTIFICATION
-                                            else -> ToneTargetType.RINGTONE
-                                        }
-                                        onApplyDefault(item, target)
-                                    }
-                                ) {
+                                IconButton(onClick = { onEdit(item) }) {
+                                    Icon(Icons.Filled.Edit, contentDescription = "Open in Editor")
+                                }
+                                IconButton(onClick = { onOpenApply(item) }) {
                                     Icon(Icons.Filled.RingVolume, contentDescription = "Apply tone")
                                 }
                                 IconButton(onClick = { onDelete(item) }) {

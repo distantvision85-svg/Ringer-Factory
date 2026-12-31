@@ -25,7 +25,8 @@ data class AudioEffectsConfig(
     val fadeOutMs: Int = 350,
     val gainDb: Float = 0f,
     val speedFactor: Float = 1.0f,
-    val pitchSemitones: Float = 0f
+    val pitchSemitones: Float = 0f,
+    val normalize: Boolean = false
 ) {
     fun clamped(clipDurationMs: Long): AudioEffectsConfig {
         val maxFade = max(0L, clipDurationMs).toInt()

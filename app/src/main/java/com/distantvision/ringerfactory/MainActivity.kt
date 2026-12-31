@@ -7,7 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -75,7 +77,6 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
         mutableStateOf(RingtoneRepository.canWriteSystemSettings(context))
     }
 
-    // Refresh WRITE_SETTINGS state automatically when returning from Android Settings
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -157,7 +158,10 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding)) {
+        Column(modifier = Modifier.padding(innerPadding)) {
+            if (state.isBusy) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
             when (state.activeTab) {
                 StudioTab.TRIM -> TrimScreen(
                     state = state,
@@ -165,7 +169,10 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                     playProgress = playProgress,
                     onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
                     onTrimChange = viewModel::updateTrimRange,
+                    onNudgeStart = viewModel::nudgeTrimStart,
+                    onNudgeEnd = viewModel::nudgeTrimEnd,
                     onEffectsChange = viewModel::updateEffects,
+                    onResetEffects = viewModel::resetEffects,
                     onTogglePreview = viewModel::toggleEditorPreview,
                     onToggleLoop = viewModel::toggleLoopPreview,
                     onSaveAndApply = viewModel::openApplySheet
@@ -173,10 +180,12 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                 StudioTab.SYNTH -> SynthScreen(
                     state = state,
                     isPlaying = isPlaying,
+                    playProgress = playProgress,
                     onToggleStep = viewModel::toggleSynthStep,
                     onWaveformSelect = viewModel::setSynthWaveform,
                     onBpmChange = viewModel::setSynthBpm,
                     onPresetSelect = viewModel::applySynthPreset,
+                    onRandomizeGrid = viewModel::randomizeSynthGrid,
                     onClearGrid = viewModel::clearSynthGrid,
                     onPreview = viewModel::previewSynth,
                     onSendToEditor = { viewModel.loadSynthToEditor(switchTab = true) }
@@ -200,8 +209,10 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                 )
                 StudioTab.LIBRARY -> LibraryScreen(
                     tones = state.savedTones,
-                    onPreview = viewModel::previewSavedTone,
-                    onApplyDefault = viewModel::applySavedTone,
+                    playingUri = state.playingLibraryUri,
+                    onTogglePreview = viewModel::toggleSavedTonePreview,
+                    onEdit = viewModel::editSavedTone,
+                    onOpenApply = viewModel::openApplySheetForSavedTone,
                     onDelete = viewModel::deleteSavedTone
                 )
             }
@@ -209,8 +220,11 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
     }
 
     if (state.showApplySheet) {
+        val sheetTitle = state.applySheetToneItem?.title
+            ?: state.sourceClip?.title
+            ?: "Custom Tone"
         ApplyToneSheet(
-            initialTitle = state.sourceClip?.title ?: "Custom Tone",
+            initialTitle = sheetTitle,
             canWriteSettings = canWriteSettings,
             isBusy = state.isBusy,
             onRequestWriteSettings = {

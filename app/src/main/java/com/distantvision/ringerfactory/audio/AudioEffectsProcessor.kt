@@ -12,11 +12,14 @@ import kotlin.math.tanh
 /**
  * Pure Kotlin 16-bit PCM DSP pipeline:
  * 1) Trim to [TrimRange]
- * 2) Resample for combined speed + pitch shift
- * 3) Apply cosine fade-in / fade-out
- * 4) Apply gain boost (dB) with soft-clipping tanh limiter
+ * 2) Resample for combined speed + pitch shift (varispeed)
+ * 3) Optional peak normalization to -1 dB (~0.891 full scale)
+ * 4) Apply cosine fade-in / fade-out
+ * 5) Apply gain boost (dB) with soft-clipping tanh limiter
  */
 object AudioEffectsProcessor {
+
+    private const val NORMALIZE_TARGET_PEAK = 0.89125 // -1.0 dBFS
 
     fun process(
         clip: PcmAudioClip,
@@ -36,18 +39,29 @@ object AudioEffectsProcessor {
         val trimmedDurationMs = (trimmed.size.toLong() * 1000L) / clip.sampleRate
         val safeFx = effects.clamped(trimmedDurationMs)
 
-        // Combined playback rate from speed factor and semitone pitch shift
+        // Combined varispeed playback rate from speed factor and semitone pitch shift
         val pitchRatio = 2.0.pow(safeFx.pitchSemitones / 12.0)
         val rate = (safeFx.speedFactor.toDouble() * pitchRatio).coerceIn(0.25, 4.0)
 
         val resampled = resampleLinear(trimmed, rate)
+        val normScale = if (safeFx.normalize) {
+            var peak = 0
+            for (s in resampled) {
+                val a = abs(s.toInt())
+                if (a > peak) peak = a
+            }
+            if (peak > 0) (NORMALIZE_TARGET_PEAK * 32768.0) / peak else 1.0
+        } else {
+            1.0
+        }
+
         val fadeInSamples = ((safeFx.fadeInMs.toLong() * clip.sampleRate) / 1000L)
             .toInt()
             .coerceIn(0, resampled.size)
         val fadeOutSamples = ((safeFx.fadeOutMs.toLong() * clip.sampleRate) / 1000L)
             .toInt()
             .coerceIn(0, resampled.size)
-        val linearGain = 10.0.pow(safeFx.gainDb / 20.0)
+        val linearGain = 10.0.pow(safeFx.gainDb / 20.0) * normScale
 
         val output = ShortArray(resampled.size)
         for (i in resampled.indices) {
