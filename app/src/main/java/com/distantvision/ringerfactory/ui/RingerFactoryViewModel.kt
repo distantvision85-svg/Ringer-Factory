@@ -452,13 +452,16 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
             )
 
             saveResult.fold(
-                onSuccess = { savedUri ->
+                onSuccess = { saved ->
+                    val savedUri = saved.uri
+                    val fallbackNote = if (saved.usedWavFallback) " (saved as WAV)" else ""
                     refreshLibrary()
                     if (targetType == ToneTargetType.CONTACT) {
                         _uiState.update {
                             it.copy(
                                 isBusy = false,
-                                pendingContactToneUri = savedUri
+                                pendingContactToneUri = savedUri,
+                                statusMessage = if (saved.usedWavFallback) "Saved \"$title\" as WAV; pick a contact to assign." else null
                             )
                         }
                         onNeedContactPicker(savedUri)
@@ -472,8 +475,8 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
                             it.copy(
                                 isBusy = false,
                                 statusMessage = applyResult.fold(
-                                    onSuccess = { "Applied \"$title\" as ${targetType.label}" },
-                                    onFailure = { "Saved \"$title\", but grant Modify System Settings to apply it automatically." }
+                                    onSuccess = { "Applied \"$title\" as ${targetType.label}$fallbackNote" },
+                                    onFailure = { "Saved \"$title\"$fallbackNote, but grant Modify System Settings to apply it automatically." }
                                 )
                             )
                         }
@@ -540,20 +543,22 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
             decoded.fold(
                 onSuccess = { clip ->
                     if (!isActive || _uiState.value.playingLibraryUri != item.uri) return@launch
+                    val clearThisUri: () -> Unit = {
+                        _uiState.update { state ->
+                            if (state.playingLibraryUri == item.uri) {
+                                state.copy(playingLibraryUri = null)
+                            } else {
+                                state
+                            }
+                        }
+                    }
                     previewPlayer.play(
                         context = getApplication(),
                         clip = clip,
                         scope = viewModelScope,
                         loop = false,
-                        onNaturalComplete = {
-                            _uiState.update { state ->
-                                if (state.playingLibraryUri == item.uri) {
-                                    state.copy(playingLibraryUri = null)
-                                } else {
-                                    state
-                                }
-                            }
-                        }
+                        onNaturalComplete = clearThisUri,
+                        onFocusLost = clearThisUri
                     )
                 },
                 onFailure = { err ->

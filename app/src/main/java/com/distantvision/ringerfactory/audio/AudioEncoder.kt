@@ -47,6 +47,8 @@ object AudioEncoder {
             var outputDone = false
             var trackIndex = -1
             var postEosIdle = 0
+            var lastPtsUs = -1L
+            var wroteAnySample = false
 
             while (!outputDone) {
                 if (!inputDone) {
@@ -85,9 +87,14 @@ object AudioEncoder {
                         val outBuf = codec.getOutputBuffer(outIdx)
                         val isConfig = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                         if (outBuf != null && bufferInfo.size > 0 && !isConfig && muxerStarted && trackIndex >= 0) {
+                            if (lastPtsUs >= 0L && bufferInfo.presentationTimeUs <= lastPtsUs) {
+                                bufferInfo.presentationTimeUs = lastPtsUs + 1L
+                            }
+                            lastPtsUs = bufferInfo.presentationTimeUs
                             outBuf.position(bufferInfo.offset)
                             outBuf.limit(bufferInfo.offset + bufferInfo.size)
                             muxer.writeSampleData(trackIndex, outBuf, bufferInfo)
+                            wroteAnySample = true
                         }
                         codec.releaseOutputBuffer(outIdx, false)
                         if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
@@ -103,10 +110,9 @@ object AudioEncoder {
                 }
             }
 
-            if (muxerStarted) {
-                muxer.stop()
-                muxerStarted = false
-            }
+            require(muxerStarted && wroteAnySample) { "AAC encoder did not produce valid M4A frames." }
+            muxer.stop()
+            muxerStarted = false
             muxer.release()
             muxer = null
 

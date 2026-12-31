@@ -30,6 +30,12 @@ data class SavedToneItem(
     val isAlarm: Boolean
 )
 
+data class SavedToneResult(
+    val uri: Uri,
+    val actualFormat: ExportFormat,
+    val usedWavFallback: Boolean
+)
+
 /**
  * Handles MediaStore export (WAV or M4A), WRITE_SETTINGS checks, default system tone assignment,
  * per-contact ringtone assignment, sharing, and listing saved Ringer-Factory audio entries.
@@ -62,7 +68,7 @@ object RingtoneRepository {
         displayTitle: String,
         targetType: ToneTargetType,
         format: ExportFormat = ExportFormat.WAV
-    ): Result<Uri> = withContext(Dispatchers.IO) {
+    ): Result<SavedToneResult> = withContext(Dispatchers.IO) {
         runCatching {
             val safeName = displayTitle.trim()
                 .replace(Regex("[^A-Za-z0-9 _-]"), "")
@@ -121,7 +127,11 @@ object RingtoneRepository {
                         put(MediaStore.MediaColumns.IS_PENDING, 0)
                     }
                     resolver.update(uri, publishValues, null, null)
-                    uri
+                    SavedToneResult(
+                        uri = uri,
+                        actualFormat = actualFormat,
+                        usedWavFallback = format == ExportFormat.M4A && actualFormat == ExportFormat.WAV
+                    )
                 } catch (e: Throwable) {
                     runCatching { resolver.delete(uri, null, null) }
                     throw e
@@ -140,8 +150,13 @@ object RingtoneRepository {
 
                 @Suppress("DEPRECATION")
                 values.put(MediaStore.MediaColumns.DATA, outFile.absolutePath)
-                resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                     ?: error("Failed to register tone in MediaStore.")
+                SavedToneResult(
+                    uri = uri,
+                    actualFormat = actualFormat,
+                    usedWavFallback = format == ExportFormat.M4A && actualFormat == ExportFormat.WAV
+                )
             }
         }
     }

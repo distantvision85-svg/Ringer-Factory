@@ -45,7 +45,8 @@ class AudioPreviewPlayer {
         clip: PcmAudioClip,
         scope: CoroutineScope,
         loop: Boolean = false,
-        onNaturalComplete: (() -> Unit)? = null
+        onNaturalComplete: (() -> Unit)? = null,
+        onFocusLost: (() -> Unit)? = null
     ) {
         stop()
         if (clip.samples.isEmpty() || clip.sampleRate <= 0) return
@@ -65,6 +66,7 @@ class AudioPreviewPlayer {
             .setOnAudioFocusChangeListener { change ->
                 if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                     stop()
+                    onFocusLost?.invoke()
                 }
             }
             .build()

@@ -174,21 +174,24 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
     val legacyStoragePermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { perms ->
+        val readOk = perms[Manifest.permission.READ_EXTERNAL_STORAGE] == true
         val writeOk = perms[Manifest.permission.WRITE_EXTERNAL_STORAGE] == true
         val pending = pendingLegacySave
         pendingLegacySave = null
-        if (writeOk) {
+        if (readOk || writeOk) {
             viewModel.refreshLibrary()
-            if (pending != null) {
+        }
+        if (pending != null) {
+            if (writeOk) {
                 viewModel.saveAndApply(
                     title = pending.title,
                     targetType = pending.target,
                     format = pending.format,
                     onNeedContactPicker = { launchContactFlow() }
                 )
+            } else {
+                viewModel.reportMessage("Storage permission is required on Android 8–9 to save ringtones.")
             }
-        } else {
-            viewModel.reportMessage("Storage permission is required on Android 8–9 to save ringtones.")
         }
     }
 
@@ -210,7 +213,23 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                 tabs.forEach { (tab, icon) ->
                     NavigationBarItem(
                         selected = state.activeTab == tab,
-                        onClick = { viewModel.selectTab(tab) },
+                        onClick = {
+                            viewModel.selectTab(tab)
+                            if (tab == StudioTab.LIBRARY &&
+                                RingtoneRepository.needsLegacyStoragePermission() &&
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.READ_EXTERNAL_STORAGE
+                                ) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                legacyStoragePermLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                                    )
+                                )
+                            }
+                        },
                         icon = { Icon(icon, contentDescription = tab.label) },
                         label = { Text(tab.label) }
                     )
