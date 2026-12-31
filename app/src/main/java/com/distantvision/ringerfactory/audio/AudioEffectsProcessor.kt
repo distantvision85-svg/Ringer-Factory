@@ -20,6 +20,19 @@ import kotlin.math.tanh
 object AudioEffectsProcessor {
 
     private const val NORMALIZE_TARGET_PEAK = 0.89125 // -1.0 dBFS
+    private const val SOFT_CLIP_THRESHOLD = 0.92
+
+    /**
+     * Continuous soft-clipping transfer function: linear for |x| <= 0.92,
+     * smoothly saturating toward +-1.0 above 0.92 with matching slope (no step discontinuity).
+     */
+    fun softClip(sample: Double): Double {
+        val absVal = abs(sample)
+        if (absVal <= SOFT_CLIP_THRESHOLD) return sample
+        val headroom = 1.0 - SOFT_CLIP_THRESHOLD
+        val shaped = SOFT_CLIP_THRESHOLD + headroom * tanh((absVal - SOFT_CLIP_THRESHOLD) / headroom)
+        return if (sample >= 0.0) shaped else -shaped
+    }
 
     fun process(
         clip: PcmAudioClip,
@@ -80,8 +93,8 @@ object AudioEffectsProcessor {
             }
 
             sample *= linearGain
-            // Smooth soft-clipping limiter keeps boosted tones musical and within [-1, 1]
-            val limited = if (abs(sample) > 0.92) tanh(sample) else sample
+            // Continuous C1 soft-clipping limiter keeps boosted tones musical and within [-1, 1]
+            val limited = softClip(sample)
             val quantized = (limited * 32767.0).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
             output[i] = quantized.toShort()
         }

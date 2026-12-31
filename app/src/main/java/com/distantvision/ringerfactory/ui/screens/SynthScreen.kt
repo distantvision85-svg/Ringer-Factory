@@ -63,7 +63,7 @@ fun SynthScreen(
     onSendToEditor: () -> Unit
 ) {
     val activeStepCol = if (isPlaying) {
-        (playProgress * ToneSynthesizer.NUM_STEPS).toInt().coerceIn(0, ToneSynthesizer.NUM_STEPS - 1)
+        ToneSynthesizer.stepPlayheadIndex(playProgress, state.synthBpm)
     } else {
         -1
     }

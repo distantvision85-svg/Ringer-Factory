@@ -93,4 +93,24 @@ class AudioEffectsProcessorTest {
         )
         assertTrue(processed.samples.all { it == 0.toShort() })
     }
+
+    @Test
+    fun softClipIsContinuousAndMonotonicAcrossThreshold() {
+        val below = AudioEffectsProcessor.softClip(0.919)
+        val at = AudioEffectsProcessor.softClip(0.92)
+        val above = AudioEffectsProcessor.softClip(0.921)
+        val loud = AudioEffectsProcessor.softClip(2.5)
+        assertTrue("Expected monotonic increase below->at->above", below < at && at < above)
+        assertTrue("No step jump across 0.92 threshold", abs(above - below) < 0.005)
+        assertTrue("Bounded within (-1, 1)", loud in 0.92..1.0)
+        assertEquals(-loud, AudioEffectsProcessor.softClip(-2.5), 1e-9)
+    }
+
+    @Test
+    fun trimRangeWithStartDoesNotPushEndForward() {
+        val initial = TrimRange(startFraction = 0.2f, endFraction = 0.5f)
+        val updated = initial.withStart(0.9f, minSpan = 0.05f)
+        assertEquals(0.5f, updated.endFraction, 1e-5f)
+        assertEquals(0.45f, updated.startFraction, 1e-5f)
+    }
 }

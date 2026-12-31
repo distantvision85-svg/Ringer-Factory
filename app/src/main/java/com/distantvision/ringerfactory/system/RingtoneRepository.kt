@@ -36,6 +36,8 @@ object RingtoneRepository {
 
     private const val FOLDER_TAG = "Ringer-Factory"
 
+    fun needsLegacyStoragePermission(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+
     fun canWriteSystemSettings(context: Context): Boolean = Settings.System.canWrite(context)
 
     fun createWriteSettingsIntent(context: Context): Intent =
@@ -103,7 +105,12 @@ object RingtoneRepository {
                 @Suppress("DEPRECATION")
                 val baseDir = Environment.getExternalStoragePublicDirectory(relativeDir)
                 val appDir = File(baseDir, FOLDER_TAG).apply { mkdirs() }
-                val outFile = File(appDir, fileName)
+                val candidate = File(appDir, fileName)
+                val outFile = if (candidate.exists()) {
+                    File(appDir, "${safeName}_${System.currentTimeMillis()}.wav")
+                } else {
+                    candidate
+                }
                 FileOutputStream(outFile).use { it.write(wavBytes) }
 
                 @Suppress("DEPRECATION")
@@ -114,34 +121,38 @@ object RingtoneRepository {
         }
     }
 
-    fun applyDefaultSystemTone(
+    suspend fun applyDefaultSystemTone(
         context: Context,
         uri: Uri,
         targetType: ToneTargetType
-    ): Result<Unit> = runCatching {
-        require(canWriteSystemSettings(context)) {
-            "System write settings permission is required to apply default tones."
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(canWriteSystemSettings(context)) {
+                "System write settings permission is required to apply default tones."
+            }
+            val managerType = when (targetType) {
+                ToneTargetType.RINGTONE -> RingtoneManager.TYPE_RINGTONE
+                ToneTargetType.NOTIFICATION -> RingtoneManager.TYPE_NOTIFICATION
+                ToneTargetType.ALARM -> RingtoneManager.TYPE_ALARM
+                ToneTargetType.CONTACT -> RingtoneManager.TYPE_RINGTONE
+            }
+            RingtoneManager.setActualDefaultRingtoneUri(context, managerType, uri)
         }
-        val managerType = when (targetType) {
-            ToneTargetType.RINGTONE -> RingtoneManager.TYPE_RINGTONE
-            ToneTargetType.NOTIFICATION -> RingtoneManager.TYPE_NOTIFICATION
-            ToneTargetType.ALARM -> RingtoneManager.TYPE_ALARM
-            ToneTargetType.CONTACT -> RingtoneManager.TYPE_RINGTONE
-        }
-        RingtoneManager.setActualDefaultRingtoneUri(context, managerType, uri)
     }
 
-    fun assignContactRingtone(
+    suspend fun assignContactRingtone(
         context: Context,
         contactUri: Uri,
         toneUri: Uri
-    ): Result<Int> = runCatching {
-        val values = ContentValues().apply {
-            put(ContactsContract.Contacts.CUSTOM_RINGTONE, toneUri.toString())
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val values = ContentValues().apply {
+                put(ContactsContract.Contacts.CUSTOM_RINGTONE, toneUri.toString())
+            }
+            val updated = context.contentResolver.update(contactUri, values, null, null)
+            require(updated > 0) { "Could not update the selected contact's ringtone." }
+            updated
         }
-        val updated = context.contentResolver.update(contactUri, values, null, null)
-        require(updated > 0) { "Could not update the selected contact's ringtone." }
-        updated
     }
 
     suspend fun listSavedTones(context: Context): List<SavedToneItem> = withContext(Dispatchers.IO) {

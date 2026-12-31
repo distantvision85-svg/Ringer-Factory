@@ -9,6 +9,8 @@ import java.nio.ByteOrder
  */
 object WavCodec {
 
+    private const val PCM_AUDIO_FORMAT = 1
+
     fun encode(samples: ShortArray, sampleRate: Int = DEFAULT_SAMPLE_RATE): ByteArray {
         val numChannels = 1
         val bitsPerSample = 16
@@ -24,7 +26,7 @@ object WavCodec {
             put("WAVE".toByteArray(Charsets.US_ASCII))
             put("fmt ".toByteArray(Charsets.US_ASCII))
             putInt(16) // PCM subchunk size
-            putShort(1) // PCM format
+            putShort(PCM_AUDIO_FORMAT.toShort()) // PCM format
             putShort(numChannels.toShort())
             putInt(sampleRate)
             putInt(byteRate)
@@ -43,6 +45,10 @@ object WavCodec {
         return out.toByteArray()
     }
 
+    /**
+     * Decodes standard uncompressed 16-bit PCM RIFF/WAV files into mono 16-bit PCM.
+     * Returns null for non-16-bit, float, or compressed WAVs so MediaCodec can handle them.
+     */
     fun decode(wavBytes: ByteArray, title: String = "Decoded WAV"): PcmAudioClip? {
         if (wavBytes.size < 44) return null
         val buf = ByteBuffer.wrap(wavBytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -51,8 +57,11 @@ object WavCodec {
         val wave = ByteArray(4).also { buf.get(it) }.toString(Charsets.US_ASCII)
         if (riff != "RIFF" || wave != "WAVE") return null
 
-        var sampleRate = DEFAULT_SAMPLE_RATE
-        var channels = 1
+        var sawFmt = false
+        var audioFormat = -1
+        var sampleRate = 0
+        var channels = 0
+        var bitsPerSample = 0
         var dataOffset = -1
         var dataSize = 0
 
@@ -60,24 +69,33 @@ object WavCodec {
             val id = ByteArray(4).also { buf.get(it) }.toString(Charsets.US_ASCII)
             val size = buf.int
             if (size < 0 || size > buf.remaining()) break
+            val chunkStart = buf.position()
+            // RIFF chunks are padded to an even byte boundary when size is odd
+            val paddedNextPos = minOf(buf.limit(), chunkStart + size + (size and 1))
             when (id) {
                 "fmt " -> {
-                    val start = buf.position()
-                    buf.short // audioFormat
-                    channels = buf.short.toInt().coerceAtLeast(1)
+                    if (size < 16) return null
+                    sawFmt = true
+                    audioFormat = buf.short.toInt() and 0xFFFF
+                    channels = buf.short.toInt() and 0xFFFF
                     sampleRate = buf.int
-                    buf.position(start + size)
+                    buf.int // byteRate
+                    buf.short // blockAlign
+                    bitsPerSample = buf.short.toInt() and 0xFFFF
+                    buf.position(paddedNextPos)
                 }
                 "data" -> {
-                    dataOffset = buf.position()
+                    dataOffset = chunkStart
                     dataSize = size
                     break
                 }
-                else -> buf.position(buf.position() + size)
+                else -> buf.position(paddedNextPos)
             }
         }
 
-        if (dataOffset < 0 || dataSize <= 0) return null
+        if (!sawFmt || audioFormat != PCM_AUDIO_FORMAT || bitsPerSample != 16) return null
+        if (channels <= 0 || sampleRate <= 0 || dataOffset < 0 || dataSize < channels * 2) return null
+
         buf.position(dataOffset)
         val totalShorts = dataSize / 2
         val frames = totalShorts / channels

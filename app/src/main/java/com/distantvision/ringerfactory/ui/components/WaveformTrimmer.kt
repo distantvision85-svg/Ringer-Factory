@@ -65,8 +65,8 @@ fun WaveformTrimmer(
                         val width = size.width.toFloat().coerceAtLeast(1f)
                         val frac = (change.position.x / width).coerceIn(0f, 1f)
                         val updated = when (dragTarget) {
-                            DragTarget.START -> latestTrim.copy(startFraction = frac).clamped()
-                            DragTarget.END -> latestTrim.copy(endFraction = frac).clamped()
+                            DragTarget.START -> latestTrim.withStart(frac)
+                            DragTarget.END -> latestTrim.withEnd(frac)
                             DragTarget.NONE -> latestTrim
                         }
                         latestOnTrimChange(updated)

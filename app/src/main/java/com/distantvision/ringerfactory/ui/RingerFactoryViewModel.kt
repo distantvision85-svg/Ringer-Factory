@@ -19,10 +19,12 @@ import com.distantvision.ringerfactory.audio.TrimRange
 import com.distantvision.ringerfactory.system.RingtoneRepository
 import com.distantvision.ringerfactory.system.SavedToneItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
@@ -60,6 +62,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
 
     private val previewPlayer = AudioPreviewPlayer()
     private val micRecorder = MicRecorder()
+    private var previewLaunchJob: Job? = null
 
     private val _uiState = MutableStateFlow(RingerFactoryUiState())
     val uiState: StateFlow<RingerFactoryUiState> = _uiState.asStateFlow()
@@ -73,18 +76,29 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     init {
         loadSynthToEditor(switchTab = false)
         refreshLibrary()
-        // Clear active library URI whenever playback finishes naturally
-        viewModelScope.launch {
-            previewPlayer.isPlaying.collect { playing ->
-                if (!playing && _uiState.value.playingLibraryUri != null) {
-                    _uiState.update { it.copy(playingLibraryUri = null) }
-                }
+    }
+
+    private fun stopPlayback(clearLibraryUri: Boolean = true) {
+        previewLaunchJob?.cancel()
+        previewLaunchJob = null
+        previewPlayer.stop()
+        if (clearLibraryUri && _uiState.value.playingLibraryUri != null) {
+            _uiState.update { it.copy(playingLibraryUri = null) }
+        }
+    }
+
+    fun onAppBackgrounded() {
+        stopPlayback()
+        if (micRecorder.isRecording.value) {
+            val clip = micRecorder.stop("Voice Tone")
+            if (clip != null) {
+                openRecordedClipInEditor(clip, "Recording paused & opened in Editor.")
             }
         }
     }
 
     fun selectTab(tab: StudioTab) {
-        previewPlayer.stop()
+        stopPlayback()
         if (micRecorder.isRecording.value && tab != StudioTab.RECORD) {
             micRecorder.stop()
             _uiState.update {
@@ -111,7 +125,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun importAudioUri(uri: Uri) {
-        previewPlayer.stop()
+        stopPlayback()
         _uiState.update { it.copy(isBusy = true, playingLibraryUri = null, statusMessage = null) }
         viewModelScope.launch {
             val result = AudioDecoder.decodeUri(getApplication(), uri)
@@ -145,8 +159,8 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun updateTrimRange(range: TrimRange) {
-        if (previewPlayer.isPlaying.value) {
-            previewPlayer.stop()
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
         }
         _uiState.update { it.copy(trimRange = range.clamped()) }
     }
@@ -156,7 +170,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         if (totalMs <= 0L) return
         val deltaFrac = deltaMs.toFloat() / totalMs.toFloat()
         val current = _uiState.value.trimRange
-        updateTrimRange(current.copy(startFraction = current.startFraction + deltaFrac))
+        updateTrimRange(current.withStart(current.startFraction + deltaFrac))
     }
 
     fun nudgeTrimEnd(deltaMs: Long) {
@@ -164,22 +178,24 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         if (totalMs <= 0L) return
         val deltaFrac = deltaMs.toFloat() / totalMs.toFloat()
         val current = _uiState.value.trimRange
-        updateTrimRange(current.copy(endFraction = current.endFraction + deltaFrac))
+        updateTrimRange(current.withEnd(current.endFraction + deltaFrac))
     }
 
     fun updateEffects(transform: (AudioEffectsConfig) -> AudioEffectsConfig) {
-        if (previewPlayer.isPlaying.value) {
-            previewPlayer.stop()
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
         }
         _uiState.update { state ->
-            val clipDur = state.sourceClip?.durationMs ?: 30_000L
-            state.copy(effects = transform(state.effects).clamped(clipDur))
+            val totalDur = state.sourceClip?.durationMs ?: 30_000L
+            val trimSpan = (state.trimRange.endFraction - state.trimRange.startFraction).coerceIn(0.02f, 1f)
+            val trimmedDur = (totalDur * trimSpan).toLong().coerceAtLeast(100L)
+            state.copy(effects = transform(state.effects).clamped(trimmedDur))
         }
     }
 
     fun resetEffects() {
-        if (previewPlayer.isPlaying.value) {
-            previewPlayer.stop()
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
         }
         _uiState.update { it.copy(effects = AudioEffectsConfig()) }
     }
@@ -189,16 +205,17 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun toggleEditorPreview() {
-        if (previewPlayer.isPlaying.value) {
-            previewPlayer.stop()
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
             return
         }
         val state = _uiState.value
         val clip = state.sourceClip ?: return
-        viewModelScope.launch {
+        previewLaunchJob = viewModelScope.launch {
             val processed = withContext(Dispatchers.Default) {
                 AudioEffectsProcessor.process(clip, state.trimRange, state.effects)
             }
+            if (!isActive) return@launch
             previewPlayer.play(processed, viewModelScope, loop = state.loopPreview)
         }
     }
@@ -206,8 +223,8 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     // --- Synth controls ---
 
     fun toggleSynthStep(row: Int, col: Int) {
-        if (previewPlayer.isPlaying.value) {
-            previewPlayer.stop()
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
         }
         _uiState.update { state ->
             val pair = row to col
@@ -217,21 +234,21 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setSynthWaveform(waveform: SynthWaveform) {
-        if (previewPlayer.isPlaying.value) {
-            previewPlayer.stop()
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
         }
         _uiState.update { it.copy(synthWaveform = waveform) }
     }
 
     fun setSynthBpm(bpm: Int) {
-        if (previewPlayer.isPlaying.value) {
-            previewPlayer.stop()
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
         }
         _uiState.update { it.copy(synthBpm = bpm.coerceIn(60, 200)) }
     }
 
     fun applySynthPreset(preset: SynthPreset) {
-        previewPlayer.stop()
+        stopPlayback()
         _uiState.update {
             it.copy(
                 synthName = preset.name,
@@ -243,7 +260,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun randomizeSynthGrid() {
-        previewPlayer.stop()
+        stopPlayback()
         val steps = mutableSetOf<Pair<Int, Int>>()
         for (col in 0 until ToneSynthesizer.NUM_STEPS) {
             if (col % 2 == 0 || Random.nextFloat() < 0.45f) {
@@ -260,26 +277,27 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun clearSynthGrid() {
-        previewPlayer.stop()
+        stopPlayback()
         _uiState.update { it.copy(synthSteps = emptySet()) }
     }
 
     fun previewSynth() {
-        if (previewPlayer.isPlaying.value) {
-            previewPlayer.stop()
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
             return
         }
         val s = _uiState.value
-        viewModelScope.launch {
+        previewLaunchJob = viewModelScope.launch {
             val clip = withContext(Dispatchers.Default) {
                 ToneSynthesizer.renderPattern(s.synthName, s.synthSteps, s.synthWaveform, s.synthBpm)
             }
+            if (!isActive) return@launch
             previewPlayer.play(clip, viewModelScope, loop = true)
         }
     }
 
     fun loadSynthToEditor(switchTab: Boolean = true) {
-        previewPlayer.stop()
+        stopPlayback()
         val s = _uiState.value
         viewModelScope.launch {
             val clip = withContext(Dispatchers.Default) {
@@ -303,8 +321,17 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     // --- Mic recorder controls ---
 
     fun startRecording(): Boolean {
-        previewPlayer.stop()
-        val started = micRecorder.start(getApplication(), viewModelScope)
+        stopPlayback()
+        val started = micRecorder.start(
+            context = getApplication(),
+            scope = viewModelScope,
+            onAutoStopped = { clip ->
+                openRecordedClipInEditor(
+                    clip = clip,
+                    message = "Reached ${MicRecorder.MAX_RECORD_SECONDS}s limit — opened in Editor (Auto-Normalize enabled)."
+                )
+            }
+        )
         if (!started) {
             _uiState.update { it.copy(statusMessage = "Could not start microphone recorder.") }
         }
@@ -313,6 +340,13 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
 
     fun stopRecordingAndOpenEditor() {
         val clip = micRecorder.stop("Voice Tone") ?: return
+        openRecordedClipInEditor(
+            clip = clip,
+            message = "Recorded %.1fs clip (Auto-Normalize enabled)".format(clip.durationMs / 1000.0)
+        )
+    }
+
+    private fun openRecordedClipInEditor(clip: PcmAudioClip, message: String) {
         viewModelScope.launch {
             val peaks = withContext(Dispatchers.Default) {
                 AudioEffectsProcessor.extractPeaks(clip.samples)
@@ -324,7 +358,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
                     waveformPeaks = peaks,
                     trimRange = TrimRange(),
                     effects = AudioEffectsConfig(normalize = true),
-                    statusMessage = "Recorded %.1fs clip (Auto-Normalize enabled)".format(clip.durationMs / 1000.0)
+                    statusMessage = message
                 )
             }
         }
@@ -333,12 +367,12 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     // --- Save & Apply ---
 
     fun openApplySheet() {
-        previewPlayer.stop()
+        stopPlayback()
         _uiState.update { it.copy(showApplySheet = true, applySheetToneItem = null) }
     }
 
     fun openApplySheetForSavedTone(item: SavedToneItem) {
-        previewPlayer.stop()
+        stopPlayback()
         _uiState.update {
             it.copy(
                 showApplySheet = true,
@@ -427,15 +461,28 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
 
     fun completeContactAssignment(contactUri: Uri) {
         val toneUri = _uiState.value.pendingContactToneUri ?: return
-        val result = RingtoneRepository.assignContactRingtone(getApplication(), contactUri, toneUri)
-        _uiState.update {
-            it.copy(
-                pendingContactToneUri = null,
-                statusMessage = result.fold(
-                    onSuccess = { "Assigned custom ringtone to contact." },
-                    onFailure = { err -> err.localizedMessage ?: "Failed to assign contact ringtone." }
+        _uiState.update { it.copy(pendingContactToneUri = null) }
+        viewModelScope.launch {
+            val result = RingtoneRepository.assignContactRingtone(getApplication(), contactUri, toneUri)
+            _uiState.update {
+                it.copy(
+                    statusMessage = result.fold(
+                        onSuccess = { "Assigned custom ringtone to contact." },
+                        onFailure = { err -> err.localizedMessage ?: "Failed to assign contact ringtone." }
+                    )
                 )
-            )
+            }
+        }
+    }
+
+    fun cancelContactAssignment() {
+        if (_uiState.value.pendingContactToneUri != null) {
+            _uiState.update {
+                it.copy(
+                    pendingContactToneUri = null,
+                    statusMessage = "Contact selection cancelled."
+                )
+            }
         }
     }
 
@@ -449,23 +496,37 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun toggleSavedTonePreview(item: SavedToneItem) {
-        if (_uiState.value.playingLibraryUri == item.uri && previewPlayer.isPlaying.value) {
-            previewPlayer.stop()
-            _uiState.update { it.copy(playingLibraryUri = null) }
+        if (_uiState.value.playingLibraryUri == item.uri) {
+            stopPlayback()
             return
         }
-        previewPlayer.stop()
+        stopPlayback(clearLibraryUri = false)
         _uiState.update { it.copy(playingLibraryUri = item.uri) }
-        viewModelScope.launch {
+        previewLaunchJob = viewModelScope.launch {
             val decoded = AudioDecoder.decodeUri(getApplication(), item.uri)
+            if (!isActive) return@launch
             decoded.fold(
                 onSuccess = { clip ->
-                    previewPlayer.play(clip, viewModelScope, loop = false)
+                    if (!isActive || _uiState.value.playingLibraryUri != item.uri) return@launch
+                    previewPlayer.play(
+                        clip = clip,
+                        scope = viewModelScope,
+                        loop = false,
+                        onNaturalComplete = {
+                            _uiState.update { state ->
+                                if (state.playingLibraryUri == item.uri) {
+                                    state.copy(playingLibraryUri = null)
+                                } else {
+                                    state
+                                }
+                            }
+                        }
+                    )
                 },
                 onFailure = { err ->
                     _uiState.update {
                         it.copy(
-                            playingLibraryUri = null,
+                            playingLibraryUri = if (it.playingLibraryUri == item.uri) null else it.playingLibraryUri,
                             statusMessage = "Could not play \"${item.title}\": ${err.localizedMessage ?: "Read error"}"
                         )
                     }
@@ -479,20 +540,22 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun applySavedTone(item: SavedToneItem, targetType: ToneTargetType) {
-        val result = RingtoneRepository.applyDefaultSystemTone(getApplication(), item.uri, targetType)
-        _uiState.update {
-            it.copy(
-                statusMessage = result.fold(
-                    onSuccess = { "Applied \"${item.title}\" as ${targetType.label}" },
-                    onFailure = { err -> err.localizedMessage ?: "Permission required to apply tone." }
+        viewModelScope.launch {
+            val result = RingtoneRepository.applyDefaultSystemTone(getApplication(), item.uri, targetType)
+            _uiState.update {
+                it.copy(
+                    statusMessage = result.fold(
+                        onSuccess = { "Applied \"${item.title}\" as ${targetType.label}" },
+                        onFailure = { err -> err.localizedMessage ?: "Permission required to apply tone." }
+                    )
                 )
-            )
+            }
         }
     }
 
     fun deleteSavedTone(item: SavedToneItem) {
         if (_uiState.value.playingLibraryUri == item.uri) {
-            previewPlayer.stop()
+            stopPlayback()
         }
         viewModelScope.launch {
             val deleted = RingtoneRepository.deleteSavedTone(getApplication(), item.uri)
@@ -509,7 +572,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     }
 
     override fun onCleared() {
-        previewPlayer.stop()
+        stopPlayback(clearLibraryUri = false)
         micRecorder.stop()
         super.onCleared()
     }

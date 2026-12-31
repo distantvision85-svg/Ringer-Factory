@@ -49,6 +49,18 @@ data class TrimRange(
         val e = endFraction.coerceIn(s + minSpan, 1f)
         return TrimRange(s, e)
     }
+
+    fun withStart(newStart: Float, minSpan: Float = 0.02f): TrimRange {
+        val safeEnd = endFraction.coerceIn(minSpan, 1f)
+        val safeStart = newStart.coerceIn(0f, (safeEnd - minSpan).coerceAtLeast(0f))
+        return TrimRange(safeStart, safeEnd)
+    }
+
+    fun withEnd(newEnd: Float, minSpan: Float = 0.02f): TrimRange {
+        val safeStart = startFraction.coerceIn(0f, 1f - minSpan)
+        val safeEnd = newEnd.coerceIn((safeStart + minSpan).coerceAtMost(1f), 1f)
+        return TrimRange(safeStart, safeEnd)
+    }
 }
 
 data class PcmAudioClip(

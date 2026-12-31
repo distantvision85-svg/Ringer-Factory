@@ -3,6 +3,7 @@ package com.distantvision.ringerfactory
 import com.distantvision.ringerfactory.audio.SynthScale
 import com.distantvision.ringerfactory.audio.SynthWaveform
 import com.distantvision.ringerfactory.audio.ToneSynthesizer
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -29,5 +30,11 @@ class ToneSynthesizerTest {
             val maxAmp = clip.samples.maxOf { abs(it.toInt()) }
             assertTrue("Preset ${preset.name} should have audible signal", maxAmp > 1000)
         }
+    }
+
+    @Test
+    fun stepPlayheadIndexStaysWithinGridBounds() {
+        assertEquals(0, ToneSynthesizer.stepPlayheadIndex(0f, bpm = 180))
+        assertEquals(ToneSynthesizer.NUM_STEPS - 1, ToneSynthesizer.stepPlayheadIndex(1f, bpm = 180))
     }
 }

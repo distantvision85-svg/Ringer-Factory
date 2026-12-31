@@ -14,6 +14,16 @@ object ToneSynthesizer {
 
     const val NUM_STEPS = 16
     const val NUM_ROWS = 8
+    private const val RELEASE_TAIL_SEC = 0.22
+
+    /** Maps normalized playback progress [0..1] to the active 16-step column, accounting for the release tail. */
+    fun stepPlayheadIndex(playProgress: Float, bpm: Int, sampleRate: Int = DEFAULT_SAMPLE_RATE): Int {
+        val safeBpm = bpm.coerceIn(60, 200)
+        val stepSamples = max(1, ((60.0 / safeBpm / 4.0) * sampleRate).roundToInt())
+        val totalSamples = stepSamples * NUM_STEPS + (sampleRate * RELEASE_TAIL_SEC).roundToInt()
+        val currentSample = (playProgress.coerceIn(0f, 1f) * totalSamples).toInt()
+        return (currentSample / stepSamples).coerceIn(0, NUM_STEPS - 1)
+    }
 
     fun renderPattern(
         title: String,
@@ -26,7 +36,7 @@ object ToneSynthesizer {
         // Each step is a 16th note (1/4 of a beat)
         val stepDurationSec = 60.0 / safeBpm / 4.0
         val stepSamples = max(1, (stepDurationSec * sampleRate).roundToInt())
-        val releaseTailSamples = (sampleRate * 0.22).roundToInt()
+        val releaseTailSamples = (sampleRate * RELEASE_TAIL_SEC).roundToInt()
         val totalSamples = stepSamples * NUM_STEPS + releaseTailSamples
 
         val mixBuffer = DoubleArray(totalSamples)

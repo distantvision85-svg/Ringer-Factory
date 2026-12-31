@@ -40,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.distantvision.ringerfactory.audio.ToneTargetType
 import com.distantvision.ringerfactory.system.RingtoneRepository
 import com.distantvision.ringerfactory.ui.RingerFactoryViewModel
 import com.distantvision.ringerfactory.ui.StudioTab
@@ -76,11 +77,18 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
     var canWriteSettings by remember {
         mutableStateOf(RingtoneRepository.canWriteSystemSettings(context))
     }
+    var pendingLegacySave by remember { mutableStateOf<Pair<String, ToneTargetType>?>(null) }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                canWriteSettings = RingtoneRepository.canWriteSystemSettings(context)
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    canWriteSettings = RingtoneRepository.canWriteSystemSettings(context)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    viewModel.onAppBackgrounded()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -118,6 +126,8 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
     ) { contactUri ->
         if (contactUri != null) {
             viewModel.completeContactAssignment(contactUri)
+        } else {
+            viewModel.cancelContactAssignment()
         }
     }
 
@@ -128,7 +138,35 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
         if (ok) {
             contactPicker.launch(null)
         } else {
+            viewModel.cancelContactAssignment()
             viewModel.reportMessage("Contacts permission is required to assign a per-contact ringtone.")
+        }
+    }
+
+    val legacyStoragePermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val writeOk = perms[Manifest.permission.WRITE_EXTERNAL_STORAGE] == true
+        val pending = pendingLegacySave
+        pendingLegacySave = null
+        if (writeOk) {
+            viewModel.refreshLibrary()
+            if (pending != null) {
+                viewModel.saveAndApply(
+                    title = pending.first,
+                    targetType = pending.second,
+                    onNeedContactPicker = {
+                        contactPermLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_CONTACTS,
+                                Manifest.permission.WRITE_CONTACTS
+                            )
+                        )
+                    }
+                )
+            }
+        } else {
+            viewModel.reportMessage("Storage permission is required on Android 8–9 to save ringtones.")
         }
     }
 
@@ -220,29 +258,47 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
     }
 
     if (state.showApplySheet) {
+        val isExisting = state.applySheetToneItem != null
         val sheetTitle = state.applySheetToneItem?.title
             ?: state.sourceClip?.title
             ?: "Custom Tone"
         ApplyToneSheet(
             initialTitle = sheetTitle,
+            isExistingTone = isExisting,
             canWriteSettings = canWriteSettings,
             isBusy = state.isBusy,
             onRequestWriteSettings = {
                 context.startActivity(RingtoneRepository.createWriteSettingsIntent(context))
             },
             onApply = { title, target ->
-                viewModel.saveAndApply(
-                    title = title,
-                    targetType = target,
-                    onNeedContactPicker = {
-                        contactPermLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.READ_CONTACTS,
-                                Manifest.permission.WRITE_CONTACTS
-                            )
+                val needsLegacyWrite = !isExisting &&
+                    RingtoneRepository.needsLegacyStoragePermission() &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    ) != PackageManager.PERMISSION_GRANTED
+                if (needsLegacyWrite) {
+                    pendingLegacySave = title to target
+                    legacyStoragePermLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.READ_EXTERNAL_STORAGE,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE
                         )
-                    }
-                )
+                    )
+                } else {
+                    viewModel.saveAndApply(
+                        title = title,
+                        targetType = target,
+                        onNeedContactPicker = {
+                            contactPermLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_CONTACTS,
+                                    Manifest.permission.WRITE_CONTACTS
+                                )
+                            )
+                        }
+                    )
+                }
             },
             onDismiss = viewModel::dismissApplySheet
         )

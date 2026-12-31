@@ -36,6 +36,7 @@ import com.distantvision.ringerfactory.audio.ToneTargetType
 @Composable
 fun ApplyToneSheet(
     initialTitle: String,
+    isExistingTone: Boolean = false,
     canWriteSettings: Boolean,
     isBusy: Boolean,
     onRequestWriteSettings: () -> Unit,
@@ -51,15 +52,26 @@ fun ApplyToneSheet(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Save & Apply Tone", style = MaterialTheme.typography.titleLarge)
-
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text("Tone Name") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+            Text(
+                text = if (isExistingTone) "Apply Saved Tone" else "Save & Apply Tone",
+                style = MaterialTheme.typography.titleLarge
             )
+
+            if (isExistingTone) {
+                Text(
+                    text = initialTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Tone Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             if (!canWriteSettings) {
                 Surface(

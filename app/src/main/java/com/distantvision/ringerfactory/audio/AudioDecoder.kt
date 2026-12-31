@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.nio.ByteOrder
 
 /**
@@ -16,6 +17,8 @@ import java.nio.ByteOrder
 object AudioDecoder {
 
     private const val MAX_DECODE_SECONDS = 90
+    private const val MAX_WAV_FAST_PATH_BYTES = 24 * 1024 * 1024 // 24 MB cap to prevent OOM
+    private const val MAX_POST_EOS_IDLE_ITERATIONS = 250
 
     suspend fun decodeUri(context: Context, uri: Uri): Result<PcmAudioClip> = withContext(Dispatchers.IO) {
         runCatching {
@@ -25,16 +28,22 @@ object AudioDecoder {
                 ?.ifBlank { "Imported Audio" }
                 ?: "Imported Audio"
 
-            // Fast-path RIFF/WAV files directly via pure-Kotlin WavCodec so Library previews
+            // Fast-path 16-bit RIFF/WAV files directly via pure-Kotlin WavCodec so Library previews
             // and imported WAVs never fail on devices lacking an audio/raw MediaCodec.
             val mimeType = context.contentResolver.getType(uri)?.lowercase().orEmpty()
             val isWav = mimeType.contains("wav") || (displayName?.lowercase()?.endsWith(".wav") == true)
             if (isWav) {
-                val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val rawBytes = readBoundedBytes(context, uri, MAX_WAV_FAST_PATH_BYTES)
                 if (rawBytes != null) {
                     val decodedWav = WavCodec.decode(rawBytes, title = title)
                     if (decodedWav != null && decodedWav.samples.isNotEmpty()) {
-                        return@runCatching decodedWav
+                        val maxSamples = decodedWav.sampleRate * MAX_DECODE_SECONDS
+                        val capped = if (decodedWav.samples.size > maxSamples) {
+                            decodedWav.copy(samples = decodedWav.samples.copyOf(maxSamples))
+                        } else {
+                            decodedWav
+                        }
+                        return@runCatching capped
                     }
                 }
             }
@@ -58,7 +67,7 @@ object AudioDecoder {
                 extractor.selectTrack(audioTrackIndex)
 
                 val mime = format.getString(MediaFormat.KEY_MIME)!!
-                var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
                 var channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
 
                 codec = MediaCodec.createDecoderByType(mime).apply {
@@ -66,13 +75,15 @@ object AudioDecoder {
                     start()
                 }
 
-                val maxMonoSamples = sampleRate * MAX_DECODE_SECONDS
-                val pcmBuilder = ArrayList<Short>(minOf(maxMonoSamples, sampleRate * 15))
+                var maxMonoSamples = sampleRate * MAX_DECODE_SECONDS
+                var pcmBuf = ShortArray(minOf(maxMonoSamples, sampleRate * 15).coerceAtLeast(4096))
+                var pcmCount = 0
                 val bufferInfo = MediaCodec.BufferInfo()
                 var sawInputEos = false
                 var sawOutputEos = false
+                var postEosIdleCount = 0
 
-                while (!sawOutputEos && pcmBuilder.size < maxMonoSamples) {
+                while (!sawOutputEos && pcmCount < maxMonoSamples) {
                     if (!sawInputEos) {
                         val inIdx = codec.dequeueInputBuffer(10_000L)
                         if (inIdx >= 0) {
@@ -91,6 +102,7 @@ object AudioDecoder {
                     val outIdx = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
                     when {
                         outIdx >= 0 -> {
+                            postEosIdleCount = 0
                             val outBuf = codec.getOutputBuffer(outIdx)
                             if (outBuf != null && bufferInfo.size > 0) {
                                 outBuf.position(bufferInfo.offset)
@@ -98,13 +110,20 @@ object AudioDecoder {
                                 val shortBuf = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                                 val totalShorts = shortBuf.remaining()
                                 val frames = totalShorts / channelCount
-                                for (f in 0 until frames) {
-                                    if (pcmBuilder.size >= maxMonoSamples) break
+                                val framesToTake = minOf(frames, maxMonoSamples - pcmCount)
+                                if (pcmCount + framesToTake > pcmBuf.size) {
+                                    val newCap = minOf(
+                                        maxMonoSamples,
+                                        maxOf(pcmBuf.size * 2, pcmCount + framesToTake)
+                                    )
+                                    pcmBuf = pcmBuf.copyOf(newCap)
+                                }
+                                for (f in 0 until framesToTake) {
                                     var sum = 0
                                     for (c in 0 until channelCount) {
                                         sum += shortBuf.get().toInt()
                                     }
-                                    pcmBuilder.add((sum / channelCount).toShort())
+                                    pcmBuf[pcmCount++] = (sum / channelCount).toShort()
                                 }
                             }
                             codec.releaseOutputBuffer(outIdx, false)
@@ -113,24 +132,50 @@ object AudioDecoder {
                             }
                         }
                         outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            postEosIdleCount = 0
                             val outFormat = codec.outputFormat
                             if (outFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                                sampleRate = outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                                sampleRate = outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
+                                maxMonoSamples = sampleRate * MAX_DECODE_SECONDS
                             }
                             if (outFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                                 channelCount = outFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
                             }
                         }
+                        else -> {
+                            if (sawInputEos) {
+                                postEosIdleCount++
+                                if (postEosIdleCount >= MAX_POST_EOS_IDLE_ITERATIONS) {
+                                    break
+                                }
+                            }
+                        }
                     }
                 }
 
-                val samples = ShortArray(pcmBuilder.size) { pcmBuilder[it] }
+                val samples = pcmBuf.copyOf(pcmCount)
                 PcmAudioClip(title = title, samples = samples, sampleRate = sampleRate)
             } finally {
                 runCatching { codec?.stop() }
                 runCatching { codec?.release() }
                 runCatching { extractor.release() }
             }
+        }
+    }
+
+    private fun readBoundedBytes(context: Context, uri: Uri, maxBytes: Int): ByteArray? {
+        return context.contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val chunk = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = input.read(chunk)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(chunk, 0, read)
+            }
+            out.toByteArray()
         }
     }
 
