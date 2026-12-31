@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 import java.nio.ByteOrder
 
 /**
- * Decodes local audio files (MP3, M4A, AAC, OGG, WAV) selected via SAF into mono 16-bit PCM.
+ * Decodes local audio files (MP3, M4A, AAC, OGG, WAV) selected via SAF or MediaStore into mono 16-bit PCM.
  */
 object AudioDecoder {
 
@@ -19,10 +19,25 @@ object AudioDecoder {
 
     suspend fun decodeUri(context: Context, uri: Uri): Result<PcmAudioClip> = withContext(Dispatchers.IO) {
         runCatching {
-            val title = queryDisplayName(context, uri)
+            val displayName = queryDisplayName(context, uri)
+            val title = displayName
                 ?.substringBeforeLast('.')
                 ?.ifBlank { "Imported Audio" }
                 ?: "Imported Audio"
+
+            // Fast-path RIFF/WAV files directly via pure-Kotlin WavCodec so Library previews
+            // and imported WAVs never fail on devices lacking an audio/raw MediaCodec.
+            val mimeType = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+            val isWav = mimeType.contains("wav") || (displayName?.lowercase()?.endsWith(".wav") == true)
+            if (isWav) {
+                val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (rawBytes != null) {
+                    val decodedWav = WavCodec.decode(rawBytes, title = title)
+                    if (decodedWav != null && decodedWav.samples.isNotEmpty()) {
+                        return@runCatching decodedWav
+                    }
+                }
+            }
 
             val extractor = MediaExtractor()
             var codec: MediaCodec? = null

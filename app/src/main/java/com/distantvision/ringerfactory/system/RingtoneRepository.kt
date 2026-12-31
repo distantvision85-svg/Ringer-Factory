@@ -34,7 +34,7 @@ data class SavedToneItem(
  */
 object RingtoneRepository {
 
-    private const val ARTIST_TAG = "Ringer-Factory"
+    private const val FOLDER_TAG = "Ringer-Factory"
 
     fun canWriteSystemSettings(context: Context): Boolean = Settings.System.canWrite(context)
 
@@ -69,7 +69,7 @@ object RingtoneRepository {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.TITLE, safeName)
                 put(MediaStore.MediaColumns.MIME_TYPE, "audio/wav")
-                put(MediaStore.Audio.Media.ARTIST, ARTIST_TAG)
+                put(MediaStore.Audio.Media.ARTIST, FOLDER_TAG)
                 put(MediaStore.Audio.Media.DURATION, clip.durationMs)
                 put(MediaStore.Audio.Media.IS_RINGTONE, isRingtone)
                 put(MediaStore.Audio.Media.IS_NOTIFICATION, isNotification)
@@ -78,26 +78,31 @@ object RingtoneRepository {
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH, "$relativeDir/$ARTIST_TAG")
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, "$relativeDir/$FOLDER_TAG")
                 values.put(MediaStore.MediaColumns.IS_PENDING, 1)
 
                 val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                     ?: error("Failed to create MediaStore entry.")
 
-                resolver.openOutputStream(uri)?.use { stream ->
-                    stream.write(wavBytes)
-                    stream.flush()
-                } ?: error("Failed to open MediaStore output stream.")
+                try {
+                    resolver.openOutputStream(uri)?.use { stream ->
+                        stream.write(wavBytes)
+                        stream.flush()
+                    } ?: error("Failed to open MediaStore output stream.")
 
-                val publishValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    val publishValues = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    resolver.update(uri, publishValues, null, null)
+                    uri
+                } catch (e: Throwable) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw e
                 }
-                resolver.update(uri, publishValues, null, null)
-                uri
             } else {
                 @Suppress("DEPRECATION")
                 val baseDir = Environment.getExternalStoragePublicDirectory(relativeDir)
-                val appDir = File(baseDir, ARTIST_TAG).apply { mkdirs() }
+                val appDir = File(baseDir, FOLDER_TAG).apply { mkdirs() }
                 val outFile = File(appDir, fileName)
                 FileOutputStream(outFile).use { it.write(wavBytes) }
 
@@ -140,49 +145,58 @@ object RingtoneRepository {
     }
 
     suspend fun listSavedTones(context: Context): List<SavedToneItem> = withContext(Dispatchers.IO) {
-        val items = mutableListOf<SavedToneItem>()
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.IS_RINGTONE,
-            MediaStore.Audio.Media.IS_NOTIFICATION,
-            MediaStore.Audio.Media.IS_ALARM
-        )
-        val selection = "${MediaStore.Audio.Media.ARTIST} = ?"
-        val selectionArgs = arrayOf(ARTIST_TAG)
-        val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+        runCatching {
+            val items = mutableListOf<SavedToneItem>()
+            val projection = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.IS_RINGTONE,
+                MediaStore.Audio.Media.IS_NOTIFICATION,
+                MediaStore.Audio.Media.IS_ALARM
+            )
 
-        context.contentResolver.query(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            projection,
-            selection,
-            selectionArgs,
-            sortOrder
-        )?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-            val ringCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.IS_RINGTONE)
-            val notifCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.IS_NOTIFICATION)
-            val alarmCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.IS_ALARM)
-
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(idCol)
-                val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-                items.add(
-                    SavedToneItem(
-                        uri = contentUri,
-                        title = cursor.getString(titleCol) ?: "Untitled Tone",
-                        durationMs = cursor.getLong(durCol),
-                        isRingtone = cursor.getInt(ringCol) != 0,
-                        isNotification = cursor.getInt(notifCol) != 0,
-                        isAlarm = cursor.getInt(alarmCol) != 0
-                    )
-                )
+            // Match by RELATIVE_PATH on API 29+ because MediaScanner resets ARTIST on WAV files
+            val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+            } else {
+                @Suppress("DEPRECATION")
+                "${MediaStore.MediaColumns.DATA} LIKE ?"
             }
-        }
-        items
+            val selectionArgs = arrayOf("%$FOLDER_TAG%")
+            val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                sortOrder
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val ringCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.IS_RINGTONE)
+                val notifCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.IS_NOTIFICATION)
+                val alarmCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.IS_ALARM)
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+                    items.add(
+                        SavedToneItem(
+                            uri = contentUri,
+                            title = cursor.getString(titleCol) ?: "Untitled Tone",
+                            durationMs = cursor.getLong(durCol),
+                            isRingtone = cursor.getInt(ringCol) != 0,
+                            isNotification = cursor.getInt(notifCol) != 0,
+                            isAlarm = cursor.getInt(alarmCol) != 0
+                        )
+                    )
+                }
+            }
+            items
+        }.getOrDefault(emptyList())
     }
 
     suspend fun deleteSavedTone(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {

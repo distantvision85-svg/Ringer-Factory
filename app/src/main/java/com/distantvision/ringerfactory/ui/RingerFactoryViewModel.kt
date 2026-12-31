@@ -85,6 +85,10 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    fun reportMessage(message: String) {
+        _uiState.update { it.copy(statusMessage = message) }
+    }
+
     fun importAudioUri(uri: Uri) {
         previewPlayer.stop()
         _uiState.update { it.copy(isBusy = true, statusMessage = null) }

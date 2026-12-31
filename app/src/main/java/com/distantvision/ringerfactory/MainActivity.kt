@@ -1,6 +1,7 @@
 package com.distantvision.ringerfactory
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,16 +24,23 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.distantvision.ringerfactory.system.RingtoneRepository
-import com.distantvision.ringerfactory.ui.StudioTab
 import com.distantvision.ringerfactory.ui.RingerFactoryViewModel
+import com.distantvision.ringerfactory.ui.StudioTab
 import com.distantvision.ringerfactory.ui.components.ApplyToneSheet
 import com.distantvision.ringerfactory.ui.screens.LibraryScreen
 import com.distantvision.ringerfactory.ui.screens.RecordScreen
@@ -55,12 +63,28 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
     val playProgress by viewModel.playProgress.collectAsState()
     val isRecording by viewModel.isRecording.collectAsState()
     val micLevel by viewModel.micLevel.collectAsState()
     val recordElapsedMs by viewModel.recordElapsedMs.collectAsState()
+
+    var canWriteSettings by remember {
+        mutableStateOf(RingtoneRepository.canWriteSystemSettings(context))
+    }
+
+    // Refresh WRITE_SETTINGS state automatically when returning from Android Settings
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canWriteSettings = RingtoneRepository.canWriteSystemSettings(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -83,6 +107,8 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
     ) { granted ->
         if (granted) {
             viewModel.startRecording()
+        } else {
+            viewModel.reportMessage("Microphone permission is required to record audio.")
         }
     }
 
@@ -100,6 +126,8 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
         val ok = perms[Manifest.permission.WRITE_CONTACTS] == true
         if (ok) {
             contactPicker.launch(null)
+        } else {
+            viewModel.reportMessage("Contacts permission is required to assign a per-contact ringtone.")
         }
     }
 
@@ -158,7 +186,13 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                     micLevel = micLevel,
                     elapsedMs = recordElapsedMs,
                     onStartRecord = {
-                        if (!viewModel.startRecording()) {
+                        val hasMic = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasMic) {
+                            viewModel.startRecording()
+                        } else {
                             recordPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         }
                     },
@@ -177,7 +211,7 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
     if (state.showApplySheet) {
         ApplyToneSheet(
             initialTitle = state.sourceClip?.title ?: "Custom Tone",
-            canWriteSettings = RingtoneRepository.canWriteSystemSettings(context),
+            canWriteSettings = canWriteSettings,
             isBusy = state.isBusy,
             onRequestWriteSettings = {
                 context.startActivity(RingtoneRepository.createWriteSettingsIntent(context))
