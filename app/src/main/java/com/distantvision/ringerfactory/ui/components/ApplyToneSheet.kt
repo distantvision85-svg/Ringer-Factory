@@ -72,7 +72,7 @@ fun ApplyToneSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Android requires "Modify system settings" permission to set default ringtones, notifications, and alarms.",
+                            text = "Android requires \"Modify system settings\" permission to set default ringtones, notifications, and alarms.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )

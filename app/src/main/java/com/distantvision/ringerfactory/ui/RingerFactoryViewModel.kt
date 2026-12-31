@@ -103,7 +103,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
                             trimRange = TrimRange(),
                             effects = AudioEffectsConfig(),
                             isBusy = false,
-                            statusMessage = "Loaded "${clip.title}""
+                            statusMessage = "Loaded \"${clip.title}\""
                         )
                     }
                 },
@@ -302,8 +302,8 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
                             it.copy(
                                 isBusy = false,
                                 statusMessage = applyResult.fold(
-                                    onSuccess = { "Applied "$title" as ${targetType.label}" },
-                                    onFailure = { "Saved "$title", but grant Modify System Settings to apply it automatically." }
+                                    onSuccess = { "Applied \"$title\" as ${targetType.label}" },
+                                    onFailure = { "Saved \"$title\", but grant Modify System Settings to apply it automatically." }
                                 )
                             )
                         }
@@ -359,7 +359,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update {
             it.copy(
                 statusMessage = result.fold(
-                    onSuccess = { "Applied "${item.title}" as ${targetType.label}" },
+                    onSuccess = { "Applied \"${item.title}\" as ${targetType.label}" },
                     onFailure = { err -> err.localizedMessage ?: "Permission required to apply tone." }
                 )
             )
@@ -372,7 +372,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
             val deleted = RingtoneRepository.deleteSavedTone(getApplication(), item.uri)
             if (deleted) {
                 refreshLibrary()
-                _uiState.update { it.copy(statusMessage = "Deleted "${item.title}"") }
+                _uiState.update { it.copy(statusMessage = "Deleted \"${item.title}\"") }
             }
         }
     }
