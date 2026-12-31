@@ -1,0 +1,213 @@
+package com.distantvision.ringerfactory.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Loop
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.distantvision.ringerfactory.audio.AudioEffectsConfig
+import com.distantvision.ringerfactory.audio.formatTimeMs
+import com.distantvision.ringerfactory.ui.RingerFactoryUiState
+import com.distantvision.ringerfactory.ui.components.WaveformTrimmer
+import kotlin.math.roundToInt
+
+@Composable
+fun TrimScreen(
+    state: RingerFactoryUiState,
+    isPlaying: Boolean,
+    playProgress: Float,
+    onPickAudio: () -> Unit,
+    onTrimChange: (com.distantvision.ringerfactory.audio.TrimRange) -> Unit,
+    onEffectsChange: ((AudioEffectsConfig) -> AudioEffectsConfig) -> Unit,
+    onTogglePreview: () -> Unit,
+    onToggleLoop: () -> Unit,
+    onSaveAndApply: () -> Unit
+) {
+    val clip = state.sourceClip
+    val totalMs = clip?.durationMs ?: 0L
+    val startMs = (state.trimRange.startFraction * totalMs).toLong()
+    val endMs = (state.trimRange.endFraction * totalMs).toLong()
+    val selMs = (endMs - startMs).coerceAtLeast(0L)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Clip header + Import action
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = clip?.title ?: "No Audio Loaded",
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Text(
+                    text = "Selection: ${formatTimeMs(startMs)} - ${formatTimeMs(endMs)} (${formatTimeMs(selMs)})",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            FilledTonalButton(
+                onClick = onPickAudio,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Icon(Icons.Filled.AudioFile, contentDescription = null)
+                Spacer(modifier = Modifier.padding(4.dp))
+                Text("Import")
+            }
+        }
+
+        // Interactive Waveform Trimmer
+        WaveformTrimmer(
+            peaks = state.waveformPeaks,
+            trimRange = state.trimRange,
+            playheadFraction = playProgress,
+            isPlaying = isPlaying,
+            onTrimChange = onTrimChange
+        )
+
+        // Transport bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledTonalButton(
+                onClick = onTogglePreview,
+                enabled = clip != null,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp)
+            ) {
+                Icon(if (isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(modifier = Modifier.padding(4.dp))
+                Text(if (isPlaying) "Stop" else "Preview")
+            }
+            FilledTonalIconToggleButton(
+                checked = state.loopPreview,
+                onCheckedChange = { onToggleLoop() },
+                modifier = Modifier.height(52.dp)
+            ) {
+                Icon(Icons.Filled.Loop, contentDescription = "Loop preview")
+            }
+            Button(
+                onClick = onSaveAndApply,
+                enabled = clip != null && !state.isBusy,
+                modifier = Modifier
+                    .weight(1.2f)
+                    .height(52.dp)
+            ) {
+                Icon(Icons.Filled.CheckCircle, contentDescription = null)
+                Spacer(modifier = Modifier.padding(4.dp))
+                Text("Save & Apply")
+            }
+        }
+
+        // FX Rack Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Studio FX Rack", style = MaterialTheme.typography.titleMedium)
+
+                FxSliderRow(
+                    label = "Fade In",
+                    valueText = "${state.effects.fadeInMs} ms",
+                    value = state.effects.fadeInMs.toFloat(),
+                    valueRange = 0f..3000f,
+                    onValueChange = { v -> onEffectsChange { it.copy(fadeInMs = v.roundToInt()) } }
+                )
+                FxSliderRow(
+                    label = "Fade Out",
+                    valueText = "${state.effects.fadeOutMs} ms",
+                    value = state.effects.fadeOutMs.toFloat(),
+                    valueRange = 0f..3000f,
+                    onValueChange = { v -> onEffectsChange { it.copy(fadeOutMs = v.roundToInt()) } }
+                )
+                FxSliderRow(
+                    label = "Volume Boost",
+                    valueText = "%+.1f dB".format(state.effects.gainDb),
+                    value = state.effects.gainDb,
+                    valueRange = -12f..12f,
+                    onValueChange = { v -> onEffectsChange { it.copy(gainDb = v) } }
+                )
+                FxSliderRow(
+                    label = "Speed",
+                    valueText = "%.2fx".format(state.effects.speedFactor),
+                    value = state.effects.speedFactor,
+                    valueRange = 0.5f..2.0f,
+                    onValueChange = { v -> onEffectsChange { it.copy(speedFactor = v) } }
+                )
+                FxSliderRow(
+                    label = "Pitch Shift",
+                    valueText = "%+.1f st".format(state.effects.pitchSemitones),
+                    value = state.effects.pitchSemitones,
+                    valueRange = -12f..12f,
+                    onValueChange = { v -> onEffectsChange { it.copy(pitchSemitones = v) } }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FxSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                valueText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange
+        )
+    }
+}

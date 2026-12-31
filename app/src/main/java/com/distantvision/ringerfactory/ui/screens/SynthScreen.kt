@@ -1,0 +1,192 @@
+package com.distantvision.ringerfactory.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ClearAll
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.distantvision.ringerfactory.audio.SynthPreset
+import com.distantvision.ringerfactory.audio.SynthScale
+import com.distantvision.ringerfactory.audio.SynthWaveform
+import com.distantvision.ringerfactory.audio.ToneSynthesizer
+import com.distantvision.ringerfactory.ui.RingerFactoryUiState
+import com.distantvision.ringerfactory.ui.theme.ForgedAmber
+import com.distantvision.ringerfactory.ui.theme.StudioOutline
+import com.distantvision.ringerfactory.ui.theme.StudioPanel
+import kotlin.math.roundToInt
+
+@Composable
+fun SynthScreen(
+    state: RingerFactoryUiState,
+    isPlaying: Boolean,
+    onToggleStep: (row: Int, col: Int) -> Unit,
+    onWaveformSelect: (SynthWaveform) -> Unit,
+    onBpmChange: (Int) -> Unit,
+    onPresetSelect: (SynthPreset) -> Unit,
+    onClearGrid: () -> Unit,
+    onPreview: () -> Unit,
+    onSendToEditor: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Tone Synthesizer", style = MaterialTheme.typography.titleLarge)
+
+        // Presets row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SynthScale.presets.forEach { preset ->
+                FilterChip(
+                    selected = state.synthName == preset.name,
+                    onClick = { onPresetSelect(preset) },
+                    label = { Text(preset.name) }
+                )
+            }
+        }
+
+        // Waveform selector row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SynthWaveform.entries.forEach { wf ->
+                FilterChip(
+                    selected = state.synthWaveform == wf,
+                    onClick = { onWaveformSelect(wf) },
+                    label = { Text(wf.label) }
+                )
+            }
+        }
+
+        // BPM slider
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Tempo", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "${state.synthBpm} BPM",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = state.synthBpm.toFloat(),
+            onValueChange = { onBpmChange(it.roundToInt()) },
+            valueRange = 60f..200f
+        )
+
+        // 8-note x 16-step melody grid (horizontally scrollable for comfortable touch targets)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (row in 0 until ToneSynthesizer.NUM_ROWS) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = SynthScale.noteNames[row],
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.width(28.dp)
+                        )
+                        for (col in 0 until ToneSynthesizer.NUM_STEPS) {
+                            val active = (row to col) in state.synthSteps
+                            val isBeatMarker = col % 4 == 0
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) ForgedAmber else StudioPanel)
+                                    .border(
+                                        width = if (isBeatMarker) 1.5.dp else 1.dp,
+                                        color = if (active) ForgedAmber else StudioOutline,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { onToggleStep(row, col) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            FilledTonalButton(
+                onClick = onPreview,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(50.dp)
+            ) {
+                Icon(if (isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(modifier = Modifier.padding(3.dp))
+                Text(if (isPlaying) "Stop" else "Play")
+            }
+            OutlinedButton(
+                onClick = onClearGrid,
+                modifier = Modifier.height(50.dp)
+            ) {
+                Icon(Icons.Filled.ClearAll, contentDescription = "Clear grid")
+            }
+            Button(
+                onClick = onSendToEditor,
+                modifier = Modifier
+                    .weight(1.3f)
+                    .height(50.dp)
+            ) {
+                Icon(Icons.Filled.Edit, contentDescription = null)
+                Spacer(modifier = Modifier.padding(3.dp))
+                Text("Edit & Apply")
+            }
+        }
+    }
+}

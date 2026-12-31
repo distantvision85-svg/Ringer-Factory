@@ -1,0 +1,202 @@
+package com.distantvision.ringerfactory
+
+import android.Manifest
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Piano
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.distantvision.ringerfactory.system.RingtoneRepository
+import com.distantvision.ringerfactory.ui.StudioTab
+import com.distantvision.ringerfactory.ui.RingerFactoryViewModel
+import com.distantvision.ringerfactory.ui.components.ApplyToneSheet
+import com.distantvision.ringerfactory.ui.screens.LibraryScreen
+import com.distantvision.ringerfactory.ui.screens.RecordScreen
+import com.distantvision.ringerfactory.ui.screens.SynthScreen
+import com.distantvision.ringerfactory.ui.screens.TrimScreen
+import com.distantvision.ringerfactory.ui.theme.RingerFactoryTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            RingerFactoryTheme {
+                RingerFactoryApp()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
+    val context = LocalContext.current
+    val state by viewModel.uiState.collectAsState()
+    val isPlaying by viewModel.isPlaying.collectAsState()
+    val playProgress by viewModel.playProgress.collectAsState()
+    val isRecording by viewModel.isRecording.collectAsState()
+    val micLevel by viewModel.micLevel.collectAsState()
+    val recordElapsedMs by viewModel.recordElapsedMs.collectAsState()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearStatusMessage()
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importAudioUri(uri)
+        }
+    }
+
+    val recordPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.startRecording()
+        }
+    }
+
+    val contactPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickContact()
+    ) { contactUri ->
+        if (contactUri != null) {
+            viewModel.completeContactAssignment(contactUri)
+        }
+    }
+
+    val contactPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val ok = perms[Manifest.permission.WRITE_CONTACTS] == true
+        if (ok) {
+            contactPicker.launch(null)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text("Ringer-Factory") }
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            NavigationBar {
+                val tabs = listOf(
+                    StudioTab.TRIM to Icons.Filled.GraphicEq,
+                    StudioTab.SYNTH to Icons.Filled.Piano,
+                    StudioTab.RECORD to Icons.Filled.Mic,
+                    StudioTab.LIBRARY to Icons.Filled.LibraryMusic
+                )
+                tabs.forEach { (tab, icon) ->
+                    NavigationBarItem(
+                        selected = state.activeTab == tab,
+                        onClick = { viewModel.selectTab(tab) },
+                        icon = { Icon(icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) }
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(modifier = Modifier.padding(innerPadding)) {
+            when (state.activeTab) {
+                StudioTab.TRIM -> TrimScreen(
+                    state = state,
+                    isPlaying = isPlaying,
+                    playProgress = playProgress,
+                    onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                    onTrimChange = viewModel::updateTrimRange,
+                    onEffectsChange = viewModel::updateEffects,
+                    onTogglePreview = viewModel::toggleEditorPreview,
+                    onToggleLoop = viewModel::toggleLoopPreview,
+                    onSaveAndApply = viewModel::openApplySheet
+                )
+                StudioTab.SYNTH -> SynthScreen(
+                    state = state,
+                    isPlaying = isPlaying,
+                    onToggleStep = viewModel::toggleSynthStep,
+                    onWaveformSelect = viewModel::setSynthWaveform,
+                    onBpmChange = viewModel::setSynthBpm,
+                    onPresetSelect = viewModel::applySynthPreset,
+                    onClearGrid = viewModel::clearSynthGrid,
+                    onPreview = viewModel::previewSynth,
+                    onSendToEditor = { viewModel.loadSynthToEditor(switchTab = true) }
+                )
+                StudioTab.RECORD -> RecordScreen(
+                    isRecording = isRecording,
+                    micLevel = micLevel,
+                    elapsedMs = recordElapsedMs,
+                    onStartRecord = {
+                        if (!viewModel.startRecording()) {
+                            recordPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    onStopRecord = viewModel::stopRecordingAndOpenEditor
+                )
+                StudioTab.LIBRARY -> LibraryScreen(
+                    tones = state.savedTones,
+                    onPreview = viewModel::previewSavedTone,
+                    onApplyDefault = viewModel::applySavedTone,
+                    onDelete = viewModel::deleteSavedTone
+                )
+            }
+        }
+    }
+
+    if (state.showApplySheet) {
+        ApplyToneSheet(
+            initialTitle = state.sourceClip?.title ?: "Custom Tone",
+            canWriteSettings = RingtoneRepository.canWriteSystemSettings(context),
+            isBusy = state.isBusy,
+            onRequestWriteSettings = {
+                context.startActivity(RingtoneRepository.createWriteSettingsIntent(context))
+            },
+            onApply = { title, target ->
+                viewModel.saveAndApply(
+                    title = title,
+                    targetType = target,
+                    onNeedContactPicker = {
+                        contactPermLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_CONTACTS,
+                                Manifest.permission.WRITE_CONTACTS
+                            )
+                        )
+                    }
+                )
+            },
+            onDismiss = viewModel::dismissApplySheet
+        )
+    }
+}
