@@ -1,8 +1,11 @@
 package com.distantvision.ringerfactory
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -61,16 +64,46 @@ import com.distantvision.ringerfactory.ui.theme.RingerFactoryTheme
  * Single-activity Compose host configuring edge-to-edge dark system bars and mounting [RingerFactoryApp].
  */
 class MainActivity : ComponentActivity() {
+
+    private var incomingAudioUri by mutableStateOf<Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        incomingAudioUri = extractSharedAudioUri(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         setContent {
             RingerFactoryTheme {
-                RingerFactoryApp()
+                RingerFactoryApp(
+                    incomingAudioUri = incomingAudioUri,
+                    onConsumeIncomingUri = { incomingAudioUri = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractSharedAudioUri(intent)?.let { incomingAudioUri = it }
+    }
+
+    /** Extracts a shared or viewed `audio/*` [Uri] from `ACTION_SEND` or `ACTION_VIEW` intents. */
+    private fun extractSharedAudioUri(intent: Intent?): Uri? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_SEND -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+            }
+            Intent.ACTION_VIEW -> intent.data
+            else -> null
         }
     }
 }
@@ -92,7 +125,11 @@ private enum class PermissionRationale {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
+fun RingerFactoryApp(
+    viewModel: RingerFactoryViewModel = viewModel(),
+    incomingAudioUri: Uri? = null,
+    onConsumeIncomingUri: () -> Unit = {}
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsState()
@@ -122,6 +159,12 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(incomingAudioUri) {
+        val uri = incomingAudioUri ?: return@LaunchedEffect
+        viewModel.importAudioUri(uri)
+        onConsumeIncomingUri()
+    }
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
@@ -260,6 +303,7 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                     onTrimChange = viewModel::updateTrimRange,
                     onNudgeStart = viewModel::nudgeTrimStart,
                     onNudgeEnd = viewModel::nudgeTrimEnd,
+                    onAutoTrimSilence = viewModel::autoTrimSilence,
                     onZoomChange = viewModel::setWaveformZoom,
                     onPanChange = viewModel::setWaveformPan,
                     onSeekTrackWindow = viewModel::seekImportedWindow,
@@ -281,6 +325,8 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                     onOctaveSelect = viewModel::setSynthOctave,
                     onBpmChange = viewModel::setSynthBpm,
                     onPresetSelect = viewModel::applySynthPreset,
+                    onSaveCustomPreset = viewModel::saveCustomSynthPreset,
+                    onDeleteCustomPreset = viewModel::deleteCustomSynthPreset,
                     onRandomizeGrid = viewModel::randomizeSynthGrid,
                     onClearGrid = viewModel::clearSynthGrid,
                     onPreview = viewModel::previewSynth,

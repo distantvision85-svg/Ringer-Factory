@@ -2,6 +2,14 @@
 
 All notable changes to **Ringer-Factory** (`com.distantvision.ringerfactory`) are documented in this file.
 
+## [1.1.0] - 2027-01-02
+### Added
+- **Android Share-Sheet Import (`ACTION_SEND` & `ACTION_VIEW`):** Share any `audio/*` file directly from Files, WhatsApp, or voice recorders straight into the Ringer-Factory Editor.
+- **One-Tap Auto-Trim Silence:** Added `AudioEffectsProcessor.detectTrimBounds` and an **Auto-Trim** button in the Editor to strip leading/trailing silence (with 80 ms margin and Undo/Redo support).
+- **Save & Delete Custom Synth Presets:** Added `CustomPresetStore` (`SharedPreferences` persistence) and Save/Delete preset controls in the Synth tab.
+- **Google Play Store Launch Pack:** Added standalone GitHub Pages privacy policy (`docs/privacy-policy.html`) and ready-to-paste Play Console listing & Data Safety guide (`docs/PLAY_STORE_LISTING.md`).
+- **Tests:** Added `AutoTrimAndPresetStoreTest` and extended live Android Emulator QA assertions.
+
 ## [1.0.1] - 2027-01-02
 ### Documentation
 - Added comprehensive KDoc across all audio, system, UI, and test modules documenting DSP invariants, MediaStore API-level fallbacks, audio focus management, and Compose recomposition boundaries.
