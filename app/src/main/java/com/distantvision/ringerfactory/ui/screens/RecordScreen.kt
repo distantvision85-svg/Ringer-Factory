@@ -36,6 +36,10 @@ import com.distantvision.ringerfactory.ui.theme.RecordCoral
 import com.distantvision.ringerfactory.ui.theme.StudioPanel
 import kotlinx.coroutines.flow.StateFlow
 
+/**
+ * Live microphone recording tab displaying elapsed duration and an isolated RMS VU meter.
+ * Stopping a capture automatically opens the recorded clip in the Editor with Auto-Normalize enabled.
+ */
 @Composable
 fun RecordScreen(
     isRecording: Boolean,

@@ -17,6 +17,11 @@ object AudioEncoder {
     private const val BIT_RATE_BPS = 128_000
     private const val MAX_POST_EOS_IDLE = 250
 
+    /**
+     * Encodes [clip] into a 128 kbps mono AAC-LC M4A byte array via a temporary cache file.
+     * Enforces strictly monotonic output PTS values to prevent OEM [MediaMuxer] failures on duplicate
+     * timestamps, and always deletes the temporary file in `finally`.
+     */
     fun encodeM4aBytes(context: Context, clip: PcmAudioClip): Result<ByteArray> = runCatching {
         require(clip.samples.isNotEmpty() && clip.sampleRate > 0) { "Empty audio clip." }
         val tempFile = File.createTempFile("rf_enc_", ".m4a", context.cacheDir)

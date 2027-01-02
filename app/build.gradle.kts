@@ -5,6 +5,7 @@ plugins {
 
 android {
     namespace = "com.distantvision.ringerfactory"
+    // Compose BOM 2026.12.00 (Compose 1.13.1) requires compileSdk 37.1; plain compileSdk = 37 fails CI.
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -15,8 +16,9 @@ android {
         applicationId = "com.distantvision.ringerfactory"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.0.0"
+        versionCode = 20
+        versionName = "1.0.1"
+
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

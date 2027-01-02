@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
+/** Metadata for a Ringer-Factory audio file discovered in Android `MediaStore`. */
 data class SavedToneItem(
     val uri: Uri,
     val title: String,
@@ -30,6 +31,7 @@ data class SavedToneItem(
     val isAlarm: Boolean
 )
 
+/** Outcome of exporting a clip to `MediaStore`, including whether M4A encoding fell back to WAV. */
 data class SavedToneResult(
     val uri: Uri,
     val actualFormat: ExportFormat,
@@ -44,6 +46,7 @@ object RingtoneRepository {
 
     private const val FOLDER_TAG = "Ringer-Factory"
 
+    /** Returns `true` on Android 8-9 (API 26-28) where external storage permissions are required for MediaStore writes. */
     fun needsLegacyStoragePermission(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
 
     fun canWriteSystemSettings(context: Context): Boolean = Settings.System.canWrite(context)
@@ -62,6 +65,11 @@ object RingtoneRepository {
             "Share \"${item.title}\""
         )
 
+    /**
+     * Encodes [clip] as [format] (falling back to lossless WAV if M4A encoding fails) and publishes it
+     * to `MediaStore` under `Ringtones/Ringer-Factory`, `Notifications/Ringer-Factory`, or `Alarms/Ringer-Factory`.
+     * Uses scoped `IS_PENDING` atomic publication on Android 10+ and direct file write + registration on API 26-28.
+     */
     suspend fun saveClipToMediaStore(
         context: Context,
         clip: PcmAudioClip,
@@ -161,6 +169,7 @@ object RingtoneRepository {
         }
     }
 
+    /** Sets [uri] as the system default ringtone, notification, or alarm (requires `WRITE_SETTINGS`). */
     suspend fun applyDefaultSystemTone(
         context: Context,
         uri: Uri,
@@ -180,6 +189,7 @@ object RingtoneRepository {
         }
     }
 
+    /** Assigns [toneUri] to `ContactsContract.Contacts.CUSTOM_RINGTONE` for [contactUri] (requires `WRITE_CONTACTS`). */
     suspend fun assignContactRingtone(
         context: Context,
         contactUri: Uri,
@@ -195,6 +205,10 @@ object RingtoneRepository {
         }
     }
 
+    /**
+     * Queries `MediaStore` for saved Ringer-Factory tones newest-first.
+     * Matches on `RELATIVE_PATH` (API 29+) or `DATA` (API 26-28) because `MediaScanner` strips `ARTIST` on WAV files.
+     */
     suspend fun listSavedTones(context: Context): List<SavedToneItem> = withContext(Dispatchers.IO) {
         runCatching {
             val items = mutableListOf<SavedToneItem>()
@@ -250,6 +264,7 @@ object RingtoneRepository {
         }.getOrDefault(emptyList())
     }
 
+    /** Deletes the `MediaStore` entry at [uri] and returns `true` if at least one row was removed. */
     suspend fun deleteSavedTone(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         runCatching { context.contentResolver.delete(uri, null, null) > 0 }.getOrDefault(false)
     }

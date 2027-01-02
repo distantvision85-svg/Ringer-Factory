@@ -25,6 +25,10 @@ object ToneSynthesizer {
         return (currentSample / stepSamples).coerceIn(0, NUM_STEPS - 1)
     }
 
+    /**
+     * Renders the active 8x16 grid cells into a 16-bit mono [PcmAudioClip] with tanh soft-limiting.
+     * Each column represents a 16th note at [bpm], mapped through [SynthScale.frequenciesFor].
+     */
     fun renderPattern(
         title: String,
         activeSteps: Set<Pair<Int, Int>>,

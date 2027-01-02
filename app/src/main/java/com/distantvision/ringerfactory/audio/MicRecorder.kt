@@ -44,6 +44,12 @@ class MicRecorder {
     private var captured = ShortArray(DEFAULT_SAMPLE_RATE * 5)
     private var capturedCount = 0
 
+    /**
+     * Starts capturing 44.1 kHz mono 16-bit PCM on [Dispatchers.IO] after verifying `RECORD_AUDIO`.
+     * Automatically stops at [MAX_RECORD_SECONDS] and invokes [onAutoStopped] with the captured clip.
+     *
+     * @return `true` if the [AudioRecord] instance initialized and started cleanly.
+     */
     @SuppressLint("MissingPermission")
     fun start(
         context: Context,
@@ -148,6 +154,7 @@ class MicRecorder {
         return true
     }
 
+    /** Stops recording, releases the capture loop, and returns a snapshot of recorded samples (or `null` if empty). */
     fun stop(title: String = "Voice Tone"): PcmAudioClip? {
         recordGen.incrementAndGet()
         _isRecording.value = false

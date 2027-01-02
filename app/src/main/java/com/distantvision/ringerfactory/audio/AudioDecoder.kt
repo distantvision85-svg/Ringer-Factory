@@ -12,6 +12,13 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.nio.ByteOrder
 
+/**
+ * Result of decoding a bounded window from an imported audio file.
+ *
+ * @property clip Decoded mono 16-bit PCM segment (up to [AudioDecoder.MAX_DECODE_SECONDS]).
+ * @property fullTrackDurationMs Total duration of the source track reported by container metadata.
+ * @property windowStartMs Actual sync-aligned start offset (ms) of [clip] inside the source track.
+ */
 data class DecodedAudioWindow(
     val clip: PcmAudioClip,
     val fullTrackDurationMs: Long,
@@ -28,10 +35,16 @@ object AudioDecoder {
     private const val MAX_WAV_FAST_PATH_BYTES = 24 * 1024 * 1024 // 24 MB cap to prevent OOM
     private const val MAX_POST_EOS_IDLE_ITERATIONS = 250
 
+    /** Decodes up to [MAX_DECODE_SECONDS] from the beginning of [uri] on [Dispatchers.IO]. */
     suspend fun decodeUri(context: Context, uri: Uri): Result<PcmAudioClip> {
         return decodeUriWindow(context, uri, 0L).map { it.clip }
     }
 
+    /**
+     * Decodes a window starting near [startOffsetMs] from [uri] on [Dispatchers.IO].
+     * Uses [WavCodec] as a fast path for uncompressed 16-bit WAVs (up to 24 MB) and falls back
+     * to [MediaExtractor] + [MediaCodec] supporting 16-bit, 8-bit, and float PCM downmixed to mono.
+     */
     suspend fun decodeUriWindow(
         context: Context,
         uri: Uri,

@@ -52,6 +52,11 @@ private enum class LibraryFilter(val label: String) {
     ALARM("Alarm")
 }
 
+/**
+ * Saved Tones library tab backed by `MediaStore`, providing persisted title search, category
+ * filter chips (`All`, `Ringtone`, `Notification`, `Alarm`), and 2-row action cards (Play/Stop,
+ * Edit, Re-apply, Share, and confirmation-guarded Delete).
+ */
 @Composable
 fun LibraryScreen(
     tones: List<SavedToneItem>,

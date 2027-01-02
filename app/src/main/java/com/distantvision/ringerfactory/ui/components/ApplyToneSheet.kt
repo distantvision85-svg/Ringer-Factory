@@ -38,6 +38,14 @@ import androidx.compose.ui.unit.dp
 import com.distantvision.ringerfactory.audio.ExportFormat
 import com.distantvision.ringerfactory.audio.ToneTargetType
 
+/**
+ * Modal bottom sheet for naming, choosing export format (WAV/M4A), and applying a tone as
+ * Ringtone, Notification, Alarm, or Per-Contact ringtone.
+ *
+ * Uses `verticalScroll`, `navigationBarsPadding`, and `imePadding` so action buttons remain
+ * reachable on compact screens when the IME keyboard is open, and `rememberSaveable` so title
+ * and format choices survive screen rotation.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ApplyToneSheet(

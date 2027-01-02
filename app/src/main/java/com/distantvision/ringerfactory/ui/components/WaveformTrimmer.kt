@@ -37,6 +37,12 @@ import kotlin.math.min
 
 private enum class DragTarget { NONE, START, END }
 
+/**
+ * Interactive Compose waveform canvas with draggable Start/End handles, fade-in/out ramp overlays,
+ * 1x-8x zoom/pan viewport mapping via [WaveformViewport], and a live cyan playhead.
+ *
+ * Collects [playProgressFlow] locally so playback ticks invalidate only this canvas.
+ */
 @Composable
 fun WaveformTrimmer(
     peaks: List<Float>,
