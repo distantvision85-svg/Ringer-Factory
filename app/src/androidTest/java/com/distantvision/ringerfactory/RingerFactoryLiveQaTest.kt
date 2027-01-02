@@ -59,6 +59,10 @@ class RingerFactoryLiveQaTest {
         composeRule.onNodeWithText("Edit").performClick()
         composeRule.onNodeWithText("Save & Apply").assertIsDisplayed()
         composeRule.onNodeWithText("Reset FX").assertIsDisplayed()
+        composeRule.onNodeWithText("2x").assertIsDisplayed()
+        composeRule.onNodeWithText("2x").performClick()
+        composeRule.onNodeWithText("4x").performClick()
+        composeRule.onNodeWithText("1x").performClick()
         captureScreenshot("03_editor_loaded")
 
         // 3. Apply Tone Sheet -> verify WAV/M4A chips and Apply buttons render

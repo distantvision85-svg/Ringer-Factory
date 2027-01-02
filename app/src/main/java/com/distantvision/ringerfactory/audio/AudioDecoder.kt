@@ -12,22 +12,39 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.nio.ByteOrder
 
+data class DecodedAudioWindow(
+    val clip: PcmAudioClip,
+    val fullTrackDurationMs: Long,
+    val windowStartMs: Long
+)
+
 /**
  * Decodes local audio files (MP3, M4A, AAC, OGG, WAV) selected via SAF or MediaStore into mono 16-bit PCM.
+ * Supports seeking into any 90-second window of longer tracks without exhausting device RAM.
  */
 object AudioDecoder {
 
-    private const val MAX_DECODE_SECONDS = 90
+    const val MAX_DECODE_SECONDS = 90
     private const val MAX_WAV_FAST_PATH_BYTES = 24 * 1024 * 1024 // 24 MB cap to prevent OOM
     private const val MAX_POST_EOS_IDLE_ITERATIONS = 250
 
-    suspend fun decodeUri(context: Context, uri: Uri): Result<PcmAudioClip> = withContext(Dispatchers.IO) {
+    suspend fun decodeUri(context: Context, uri: Uri): Result<PcmAudioClip> {
+        return decodeUriWindow(context, uri, 0L).map { it.clip }
+    }
+
+    suspend fun decodeUriWindow(
+        context: Context,
+        uri: Uri,
+        startOffsetMs: Long = 0L
+    ): Result<DecodedAudioWindow> = withContext(Dispatchers.IO) {
         runCatching {
             val displayName = queryDisplayName(context, uri)
             val title = displayName
                 ?.substringBeforeLast('.')
                 ?.ifBlank { "Imported Audio" }
                 ?: "Imported Audio"
+
+            val requestedStartMs = startOffsetMs.coerceAtLeast(0L)
 
             // Fast-path 16-bit RIFF/WAV files directly via pure-Kotlin WavCodec so Library previews
             // and imported WAVs never fail on devices lacking an audio/raw MediaCodec.
@@ -38,13 +55,24 @@ object AudioDecoder {
                 if (rawBytes != null) {
                     val decodedWav = WavCodec.decode(rawBytes, title = title)
                     if (decodedWav != null && decodedWav.samples.isNotEmpty()) {
+                        val fullDurationMs = decodedWav.durationMs
+                        val maxStartMs = (fullDurationMs - 5_000L).coerceAtLeast(0L)
+                        val actualStartMs = requestedStartMs.coerceAtMost(maxStartMs)
+                        val startSample = ((actualStartMs * decodedWav.sampleRate) / 1000L)
+                            .toInt()
+                            .coerceIn(0, decodedWav.samples.size - 1)
                         val maxSamples = decodedWav.sampleRate * MAX_DECODE_SECONDS
-                        val capped = if (decodedWav.samples.size > maxSamples) {
-                            decodedWav.copy(samples = decodedWav.samples.copyOf(maxSamples))
-                        } else {
+                        val endSample = minOf(decodedWav.samples.size, startSample + maxSamples)
+                        val sliced = if (startSample == 0 && endSample == decodedWav.samples.size) {
                             decodedWav
+                        } else {
+                            decodedWav.copy(samples = decodedWav.samples.copyOfRange(startSample, endSample))
                         }
-                        return@runCatching capped
+                        return@runCatching DecodedAudioWindow(
+                            clip = sliced,
+                            fullTrackDurationMs = fullDurationMs,
+                            windowStartMs = actualStartMs
+                        )
                     }
                 }
             }
@@ -66,6 +94,25 @@ object AudioDecoder {
                 }
                 require(audioTrackIndex >= 0 && format != null) { "No audio track found in selected file." }
                 extractor.selectTrack(audioTrackIndex)
+
+                val fullDurationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L)
+                } else {
+                    0L
+                }
+                val fullDurationMs = fullDurationUs / 1000L
+                val maxStartMs = if (fullDurationMs > 5_000L) fullDurationMs - 5_000L else 0L
+                val seekTargetMs = if (fullDurationMs > 0L) {
+                    requestedStartMs.coerceAtMost(maxStartMs)
+                } else {
+                    requestedStartMs
+                }
+                var actualStartMs = 0L
+                if (seekTargetMs > 0L) {
+                    extractor.seekTo(seekTargetMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                    val sampleTimeUs = extractor.sampleTime
+                    actualStartMs = if (sampleTimeUs >= 0L) sampleTimeUs / 1000L else seekTargetMs
+                }
 
                 val mime = format.getString(MediaFormat.KEY_MIME)!!
                 var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
@@ -198,7 +245,13 @@ object AudioDecoder {
                 }
 
                 val samples = pcmBuf.copyOf(pcmCount)
-                PcmAudioClip(title = title, samples = samples, sampleRate = sampleRate)
+                val clip = PcmAudioClip(title = title, samples = samples, sampleRate = sampleRate)
+                val resolvedFullMs = maxOf(fullDurationMs, actualStartMs + clip.durationMs)
+                DecodedAudioWindow(
+                    clip = clip,
+                    fullTrackDurationMs = resolvedFullMs,
+                    windowStartMs = actualStartMs
+                )
             } finally {
                 runCatching { codec?.stop() }
                 runCatching { codec?.release() }

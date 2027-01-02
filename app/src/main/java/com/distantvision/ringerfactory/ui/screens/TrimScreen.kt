@@ -23,6 +23,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -31,9 +32,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.distantvision.ringerfactory.audio.AudioDecoder
 import com.distantvision.ringerfactory.audio.AudioEffectsConfig
 import com.distantvision.ringerfactory.audio.TrimRange
 import com.distantvision.ringerfactory.audio.formatTimeMs
@@ -41,6 +47,9 @@ import com.distantvision.ringerfactory.ui.RingerFactoryUiState
 import com.distantvision.ringerfactory.ui.components.WaveformTrimmer
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+
+private val ZOOM_LEVELS = listOf(1f, 2f, 4f, 8f)
 
 @Composable
 fun TrimScreen(
@@ -51,6 +60,9 @@ fun TrimScreen(
     onTrimChange: (TrimRange) -> Unit,
     onNudgeStart: (Long) -> Unit,
     onNudgeEnd: (Long) -> Unit,
+    onZoomChange: (Float) -> Unit,
+    onPanChange: (Float) -> Unit,
+    onSeekTrackWindow: (Long) -> Unit,
     onEffectsChange: ((AudioEffectsConfig) -> AudioEffectsConfig) -> Unit,
     onResetEffects: () -> Unit,
     onTogglePreview: () -> Unit,
@@ -62,6 +74,8 @@ fun TrimScreen(
     val startMs = (state.trimRange.startFraction * totalMs).toLong()
     val endMs = (state.trimRange.endFraction * totalMs).toLong()
     val selMs = (endMs - startMs).coerceAtLeast(0L)
+    val absStartMs = state.windowStartMs + startMs
+    val absEndMs = state.windowStartMs + endMs
 
     Column(
         modifier = Modifier
@@ -82,7 +96,7 @@ fun TrimScreen(
                     style = MaterialTheme.typography.titleLarge
                 )
                 Text(
-                    text = "Selection: ${formatTimeMs(startMs)} - ${formatTimeMs(endMs)} (${formatTimeMs(selMs)})",
+                    text = "Selection: ${formatTimeMs(absStartMs)} - ${formatTimeMs(absEndMs)} (${formatTimeMs(selMs)})",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -98,7 +112,71 @@ fun TrimScreen(
             }
         }
 
-        // Interactive Waveform Trimmer with fade ramp overlays
+        // Full-track pre-decode seek window (shown for imported tracks longer than 90s)
+        val maxWindowMs = AudioDecoder.MAX_DECODE_SECONDS * 1000L
+        if (state.importedSourceUri != null && state.fullTrackDurationMs > maxWindowMs) {
+            val maxSeekStartMs = (state.fullTrackDurationMs - 15_000L).coerceAtLeast(1_000L)
+            var pendingSeekMs by remember(state.windowStartMs, state.fullTrackDurationMs) {
+                mutableFloatStateOf(state.windowStartMs.toFloat().coerceIn(0f, maxSeekStartMs.toFloat()))
+            }
+            val windowEndMs = minOf(state.fullTrackDurationMs, pendingSeekMs.roundToLong() + maxWindowMs)
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Track Window: ${formatTimeMs(pendingSeekMs.roundToLong())} - ${formatTimeMs(windowEndMs)} / ${formatTimeMs(state.fullTrackDurationMs)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = pendingSeekMs,
+                        onValueChange = { pendingSeekMs = it },
+                        onValueChangeFinished = {
+                            onSeekTrackWindow(pendingSeekMs.roundToLong())
+                        },
+                        valueRange = 0f..maxSeekStartMs.toFloat(),
+                        enabled = !state.isBusy
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onSeekTrackWindow((state.windowStartMs - 30_000L).coerceAtLeast(0L)) },
+                            enabled = !state.isBusy && state.windowStartMs > 0L,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text("-30s", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onSeekTrackWindow((state.windowStartMs + 30_000L).coerceAtMost(maxSeekStartMs))
+                            },
+                            enabled = !state.isBusy && state.windowStartMs < maxSeekStartMs,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text("+30s", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Interactive Waveform Trimmer with fade ramp overlays & zoom viewport
         val fadeInFrac = if (selMs > 0L) (state.effects.fadeInMs.toFloat() / selMs.toFloat()) else 0f
         val fadeOutFrac = if (selMs > 0L) (state.effects.fadeOutMs.toFloat() / selMs.toFloat()) else 0f
         WaveformTrimmer(
@@ -108,8 +186,39 @@ fun TrimScreen(
             fadeOutFraction = fadeOutFrac,
             playProgressFlow = playProgressFlow,
             isPlaying = isPlaying,
+            viewport = state.waveformViewport,
             onTrimChange = onTrimChange
         )
+
+        // Zoom level chips (1x / 2x / 4x / 8x) + horizontal pan slider when zoomed
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Zoom",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            ZOOM_LEVELS.forEach { level ->
+                val isSelected = state.waveformViewport.clampedZoom == level
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onZoomChange(level) },
+                    enabled = clip != null,
+                    label = { Text("${level.toInt()}x") }
+                )
+            }
+        }
+        if (state.waveformViewport.clampedZoom > 1f && state.waveformViewport.maxPan > 0f) {
+            Slider(
+                value = state.waveformViewport.viewStart,
+                onValueChange = onPanChange,
+                valueRange = 0f..state.waveformViewport.maxPan,
+                enabled = clip != null
+            )
+        }
 
         // Fine-nudge Start / End controls (-0.1s / +0.1s)
         Row(

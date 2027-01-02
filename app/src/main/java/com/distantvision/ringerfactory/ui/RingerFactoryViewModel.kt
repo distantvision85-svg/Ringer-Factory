@@ -17,6 +17,7 @@ import com.distantvision.ringerfactory.audio.SynthWaveform
 import com.distantvision.ringerfactory.audio.ToneSynthesizer
 import com.distantvision.ringerfactory.audio.ToneTargetType
 import com.distantvision.ringerfactory.audio.TrimRange
+import com.distantvision.ringerfactory.audio.WaveformViewport
 import com.distantvision.ringerfactory.system.RingtoneRepository
 import com.distantvision.ringerfactory.system.SavedToneItem
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,10 @@ data class RingerFactoryUiState(
     val activeTab: StudioTab = StudioTab.TRIM,
     val sourceClip: PcmAudioClip? = null,
     val waveformPeaks: List<Float> = emptyList(),
+    val waveformViewport: WaveformViewport = WaveformViewport(),
+    val importedSourceUri: Uri? = null,
+    val fullTrackDurationMs: Long = 0L,
+    val windowStartMs: Long = 0L,
     val trimRange: TrimRange = TrimRange(),
     val effects: AudioEffectsConfig = AudioEffectsConfig(),
     val loopPreview: Boolean = true,
@@ -150,25 +155,35 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(statusMessage = message) }
     }
 
-    fun importAudioUri(uri: Uri) {
+    fun importAudioUri(uri: Uri, startOffsetMs: Long = 0L) {
         stopPlayback()
         _uiState.update { it.copy(isBusy = true, playingLibraryUri = null, statusMessage = null) }
         viewModelScope.launch {
-            val result = AudioDecoder.decodeUri(getApplication(), uri)
+            val result = AudioDecoder.decodeUriWindow(getApplication(), uri, startOffsetMs)
             result.fold(
-                onSuccess = { clip ->
+                onSuccess = { decoded ->
+                    val clip = decoded.clip
                     val peaks = withContext(Dispatchers.Default) {
-                        AudioEffectsProcessor.extractPeaks(clip.samples)
+                        AudioEffectsProcessor.extractPeaks(clip.samples, bucketCount = 256)
+                    }
+                    val loadedMsg = if (decoded.windowStartMs > 0L) {
+                        "Loaded window from ${com.distantvision.ringerfactory.audio.formatTimeMs(decoded.windowStartMs)}"
+                    } else {
+                        "Loaded \"${clip.title}\""
                     }
                     _uiState.update {
                         it.copy(
                             activeTab = StudioTab.TRIM,
                             sourceClip = clip,
                             waveformPeaks = peaks,
+                            waveformViewport = WaveformViewport(),
+                            importedSourceUri = uri,
+                            fullTrackDurationMs = decoded.fullTrackDurationMs,
+                            windowStartMs = decoded.windowStartMs,
                             trimRange = TrimRange(),
                             effects = AudioEffectsConfig(),
                             isBusy = false,
-                            statusMessage = "Loaded \"${clip.title}\""
+                            statusMessage = loadedMsg
                         )
                     }
                 },
@@ -181,6 +196,24 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
                     }
                 }
             )
+        }
+    }
+
+    fun seekImportedWindow(newStartMs: Long) {
+        val uri = _uiState.value.importedSourceUri ?: return
+        importAudioUri(uri, newStartMs.coerceAtLeast(0L))
+    }
+
+    fun setWaveformZoom(newZoom: Float) {
+        _uiState.update { state ->
+            val focus = (state.trimRange.startFraction + state.trimRange.endFraction) / 2f
+            state.copy(waveformViewport = state.waveformViewport.zoomCentered(newZoom, focus))
+        }
+    }
+
+    fun setWaveformPan(newPan: Float) {
+        _uiState.update { state ->
+            state.copy(waveformViewport = state.waveformViewport.withPan(newPan))
         }
     }
 
@@ -336,13 +369,17 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
                 ToneSynthesizer.renderPattern(s.synthName, s.synthSteps, s.synthWaveform, s.synthBpm)
             }
             val peaks = withContext(Dispatchers.Default) {
-                AudioEffectsProcessor.extractPeaks(clip.samples)
+                AudioEffectsProcessor.extractPeaks(clip.samples, bucketCount = 256)
             }
             _uiState.update {
                 it.copy(
                     activeTab = if (switchTab) StudioTab.TRIM else it.activeTab,
                     sourceClip = clip,
                     waveformPeaks = peaks,
+                    waveformViewport = WaveformViewport(),
+                    importedSourceUri = null,
+                    fullTrackDurationMs = 0L,
+                    windowStartMs = 0L,
                     trimRange = TrimRange(),
                     effects = AudioEffectsConfig(fadeInMs = 20, fadeOutMs = 120)
                 )
@@ -381,13 +418,17 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     private fun openRecordedClipInEditor(clip: PcmAudioClip, message: String) {
         viewModelScope.launch {
             val peaks = withContext(Dispatchers.Default) {
-                AudioEffectsProcessor.extractPeaks(clip.samples)
+                AudioEffectsProcessor.extractPeaks(clip.samples, bucketCount = 256)
             }
             _uiState.update {
                 it.copy(
                     activeTab = StudioTab.TRIM,
                     sourceClip = clip,
                     waveformPeaks = peaks,
+                    waveformViewport = WaveformViewport(),
+                    importedSourceUri = null,
+                    fullTrackDurationMs = 0L,
+                    windowStartMs = 0L,
                     trimRange = TrimRange(),
                     effects = AudioEffectsConfig(normalize = true),
                     statusMessage = message
