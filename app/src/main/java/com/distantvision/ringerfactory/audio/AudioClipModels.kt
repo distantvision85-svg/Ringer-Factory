@@ -2,6 +2,7 @@ package com.distantvision.ringerfactory.audio
 
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 const val DEFAULT_SAMPLE_RATE = 44100
 
@@ -23,6 +24,12 @@ enum class SynthWaveform(val label: String) {
     SAW("Saw"),
     SQUARE("Square"),
     FM_BELL("FM Bell")
+}
+
+enum class SynthScaleType(val label: String) {
+    PENTATONIC("Pentatonic"),
+    MAJOR("Major"),
+    MINOR("Minor")
 }
 
 data class AudioEffectsConfig(
@@ -68,6 +75,55 @@ data class TrimRange(
     }
 }
 
+/**
+ * Snapshot of non-destructive editor parameters for bounded Undo/Redo history.
+ */
+data class EditorSnapshot(
+    val trimRange: TrimRange,
+    val effects: AudioEffectsConfig
+)
+
+/**
+ * Immutable bounded undo/redo history stack for the Editor tab.
+ */
+data class EditorHistory(
+    val undoStack: List<EditorSnapshot> = emptyList(),
+    val redoStack: List<EditorSnapshot> = emptyList(),
+    val maxEntries: Int = 30
+) {
+    val canUndo: Boolean get() = undoStack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+
+    fun record(previous: EditorSnapshot, next: EditorSnapshot): EditorHistory {
+        if (previous == next) return this
+        val limit = maxEntries.coerceAtLeast(1)
+        val updatedUndo = (undoStack + previous).takeLast(limit)
+        return copy(undoStack = updatedUndo, redoStack = emptyList())
+    }
+
+    fun undo(current: EditorSnapshot): Pair<EditorSnapshot, EditorHistory>? {
+        val prev = undoStack.lastOrNull() ?: return null
+        val limit = maxEntries.coerceAtLeast(1)
+        val nextHistory = copy(
+            undoStack = undoStack.dropLast(1),
+            redoStack = (redoStack + current).takeLast(limit)
+        )
+        return prev to nextHistory
+    }
+
+    fun redo(current: EditorSnapshot): Pair<EditorSnapshot, EditorHistory>? {
+        val restored = redoStack.lastOrNull() ?: return null
+        val limit = maxEntries.coerceAtLeast(1)
+        val nextHistory = copy(
+            undoStack = (undoStack + current).takeLast(limit),
+            redoStack = redoStack.dropLast(1)
+        )
+        return restored to nextHistory
+    }
+
+    fun clear(): EditorHistory = copy(undoStack = emptyList(), redoStack = emptyList())
+}
+
 data class PcmAudioClip(
     val title: String,
     val samples: ShortArray,
@@ -96,23 +152,64 @@ data class SynthPreset(
     val name: String,
     val waveform: SynthWaveform,
     val bpm: Int,
-    /** 8 pitch rows (top = high C5, bottom = C4) x 16 step columns */
+    /** 8 pitch rows (top = highest note, bottom = lowest note) x 16 step columns */
     val activeSteps: Set<Pair<Int, Int>>
 )
 
 object SynthScale {
-    /** C Major pentatonic + octave (top-to-bottom row order for grid UI) */
-    val noteNames: List<String> = listOf("C6", "A5", "G5", "E5", "D5", "C5", "A4", "G4")
-    val frequenciesHz: List<Double> = listOf(
-        1046.50, // C6
-        880.00,  // A5
-        783.99,  // G5
-        659.25,  // E5
-        587.33,  // D5
-        523.25,  // C5
-        440.00,  // A4
-        392.00   // G4
+    val supportedOctaves: List<Int> = listOf(3, 4, 5)
+
+    private val pentatonicBaseNotes: List<Pair<String, Int>> = listOf(
+        "C" to 6, "A" to 5, "G" to 5, "E" to 5, "D" to 5, "C" to 5, "A" to 4, "G" to 4
     )
+    private val pentatonicBaseFreqs: List<Double> = listOf(
+        1046.50, 880.00, 783.99, 659.25, 587.33, 523.25, 440.00, 392.00
+    )
+
+    private val majorBaseNotes: List<Pair<String, Int>> = listOf(
+        "C" to 6, "B" to 5, "A" to 5, "G" to 5, "F" to 5, "E" to 5, "D" to 5, "C" to 5
+    )
+    private val majorBaseFreqs: List<Double> = listOf(
+        1046.50, 987.77, 880.00, 783.99, 698.46, 659.25, 587.33, 523.25
+    )
+
+    private val minorBaseNotes: List<Pair<String, Int>> = listOf(
+        "A" to 5, "G" to 5, "F" to 5, "E" to 5, "D" to 5, "C" to 5, "B" to 4, "A" to 4
+    )
+    private val minorBaseFreqs: List<Double> = listOf(
+        880.00, 783.99, 698.46, 659.25, 587.33, 523.25, 493.88, 440.00
+    )
+
+    /** Default C Major pentatonic + octave (top-to-bottom row order for grid UI) */
+    val noteNames: List<String> = noteNamesFor(SynthScaleType.PENTATONIC, 4)
+    val frequenciesHz: List<Double> = frequenciesFor(SynthScaleType.PENTATONIC, 4)
+
+    fun noteNamesFor(
+        scaleType: SynthScaleType = SynthScaleType.PENTATONIC,
+        octave: Int = 4
+    ): List<String> {
+        val delta = octave.coerceIn(3, 5) - 4
+        val base = when (scaleType) {
+            SynthScaleType.PENTATONIC -> pentatonicBaseNotes
+            SynthScaleType.MAJOR -> majorBaseNotes
+            SynthScaleType.MINOR -> minorBaseNotes
+        }
+        return base.map { (letter, oct) -> "$letter${oct + delta}" }
+    }
+
+    fun frequenciesFor(
+        scaleType: SynthScaleType = SynthScaleType.PENTATONIC,
+        octave: Int = 4
+    ): List<Double> {
+        val delta = octave.coerceIn(3, 5) - 4
+        val multiplier = 2.0.pow(delta)
+        val base = when (scaleType) {
+            SynthScaleType.PENTATONIC -> pentatonicBaseFreqs
+            SynthScaleType.MAJOR -> majorBaseFreqs
+            SynthScaleType.MINOR -> minorBaseFreqs
+        }
+        return base.map { it * multiplier }
+    }
 
     val presets: List<SynthPreset> = listOf(
         SynthPreset(

@@ -30,7 +30,9 @@ object ToneSynthesizer {
         activeSteps: Set<Pair<Int, Int>>,
         waveform: SynthWaveform,
         bpm: Int,
-        sampleRate: Int = DEFAULT_SAMPLE_RATE
+        sampleRate: Int = DEFAULT_SAMPLE_RATE,
+        scaleType: SynthScaleType = SynthScaleType.PENTATONIC,
+        octave: Int = 4
     ): PcmAudioClip {
         val safeBpm = bpm.coerceIn(60, 200)
         // Each step is a 16th note (1/4 of a beat)
@@ -40,10 +42,11 @@ object ToneSynthesizer {
         val totalSamples = stepSamples * NUM_STEPS + releaseTailSamples
 
         val mixBuffer = DoubleArray(totalSamples)
+        val freqs = SynthScale.frequenciesFor(scaleType, octave)
 
         for ((row, col) in activeSteps) {
             if (row !in 0 until NUM_ROWS || col !in 0 until NUM_STEPS) continue
-            val freq = SynthScale.frequenciesHz[row]
+            val freq = freqs[row]
             val startSample = col * stepSamples
             val noteLength = (stepSamples * 1.45).roundToInt()
             val attack = max(1, (sampleRate * 0.008).roundToInt())

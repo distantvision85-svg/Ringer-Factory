@@ -8,11 +8,14 @@ import com.distantvision.ringerfactory.audio.AudioDecoder
 import com.distantvision.ringerfactory.audio.AudioEffectsConfig
 import com.distantvision.ringerfactory.audio.AudioEffectsProcessor
 import com.distantvision.ringerfactory.audio.AudioPreviewPlayer
+import com.distantvision.ringerfactory.audio.EditorHistory
+import com.distantvision.ringerfactory.audio.EditorSnapshot
 import com.distantvision.ringerfactory.audio.ExportFormat
 import com.distantvision.ringerfactory.audio.MicRecorder
 import com.distantvision.ringerfactory.audio.PcmAudioClip
 import com.distantvision.ringerfactory.audio.SynthPreset
 import com.distantvision.ringerfactory.audio.SynthScale
+import com.distantvision.ringerfactory.audio.SynthScaleType
 import com.distantvision.ringerfactory.audio.SynthWaveform
 import com.distantvision.ringerfactory.audio.ToneSynthesizer
 import com.distantvision.ringerfactory.audio.ToneTargetType
@@ -48,11 +51,15 @@ data class RingerFactoryUiState(
     val windowStartMs: Long = 0L,
     val trimRange: TrimRange = TrimRange(),
     val effects: AudioEffectsConfig = AudioEffectsConfig(),
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
     val loopPreview: Boolean = true,
     // Synth state
     val synthName: String = SynthScale.presets.first().name,
     val synthWaveform: SynthWaveform = SynthScale.presets.first().waveform,
     val synthBpm: Int = SynthScale.presets.first().bpm,
+    val synthScaleType: SynthScaleType = SynthScaleType.PENTATONIC,
+    val synthOctave: Int = 4,
     val synthSteps: Set<Pair<Int, Int>> = SynthScale.presets.first().activeSteps,
     // Library & dialogs
     val savedTones: List<SavedToneItem> = emptyList(),
@@ -69,6 +76,10 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     private val previewPlayer = AudioPreviewPlayer()
     private val micRecorder = MicRecorder()
     private var previewLaunchJob: Job? = null
+
+    private var editorHistory = EditorHistory()
+    private var lastHistoryKey: String? = null
+    private var lastHistoryTimeMs: Long = 0L
 
     private data class DspCacheKey(
         val clip: PcmAudioClip,
@@ -93,6 +104,29 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         cachedDspKey = key
         cachedDspClip = processed
         return processed
+    }
+
+    private fun clearEditorHistory() {
+        editorHistory = editorHistory.clear()
+        lastHistoryKey = null
+        lastHistoryTimeMs = 0L
+    }
+
+    private fun recordEditorChange(
+        previous: EditorSnapshot,
+        next: EditorSnapshot,
+        coalesceKey: String?
+    ) {
+        if (previous == next) return
+        val now = System.currentTimeMillis()
+        val shouldCoalesce = coalesceKey != null &&
+            coalesceKey == lastHistoryKey &&
+            (now - lastHistoryTimeMs) < 650L
+        if (!shouldCoalesce) {
+            editorHistory = editorHistory.record(previous, next)
+        }
+        lastHistoryKey = coalesceKey
+        lastHistoryTimeMs = now
     }
 
     private val _uiState = MutableStateFlow(RingerFactoryUiState())
@@ -171,6 +205,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
                     } else {
                         "Loaded \"${clip.title}\""
                     }
+                    clearEditorHistory()
                     _uiState.update {
                         it.copy(
                             activeTab = StudioTab.TRIM,
@@ -182,6 +217,8 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
                             windowStartMs = decoded.windowStartMs,
                             trimRange = TrimRange(),
                             effects = AudioEffectsConfig(),
+                            canUndo = false,
+                            canRedo = false,
                             isBusy = false,
                             statusMessage = loadedMsg
                         )
@@ -221,7 +258,19 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
             stopPlayback()
         }
-        _uiState.update { it.copy(trimRange = range.clamped()) }
+        _uiState.update { state ->
+            val nextTrim = range.clamped()
+            recordEditorChange(
+                previous = EditorSnapshot(state.trimRange, state.effects),
+                next = EditorSnapshot(nextTrim, state.effects),
+                coalesceKey = "trim"
+            )
+            state.copy(
+                trimRange = nextTrim,
+                canUndo = editorHistory.canUndo,
+                canRedo = editorHistory.canRedo
+            )
+        }
     }
 
     fun nudgeTrimStart(deltaMs: Long) {
@@ -248,7 +297,17 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
             val totalDur = state.sourceClip?.durationMs ?: 30_000L
             val trimSpan = (state.trimRange.endFraction - state.trimRange.startFraction).coerceIn(0.02f, 1f)
             val trimmedDur = (totalDur * trimSpan).toLong().coerceAtLeast(100L)
-            state.copy(effects = transform(state.effects).clamped(trimmedDur))
+            val nextEffects = transform(state.effects).clamped(trimmedDur)
+            recordEditorChange(
+                previous = EditorSnapshot(state.trimRange, state.effects),
+                next = EditorSnapshot(state.trimRange, nextEffects),
+                coalesceKey = "fx"
+            )
+            state.copy(
+                effects = nextEffects,
+                canUndo = editorHistory.canUndo,
+                canRedo = editorHistory.canRedo
+            )
         }
     }
 
@@ -256,7 +315,57 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
             stopPlayback()
         }
-        _uiState.update { it.copy(effects = AudioEffectsConfig()) }
+        _uiState.update { state ->
+            val nextEffects = AudioEffectsConfig()
+            recordEditorChange(
+                previous = EditorSnapshot(state.trimRange, state.effects),
+                next = EditorSnapshot(state.trimRange, nextEffects),
+                coalesceKey = null
+            )
+            state.copy(
+                effects = nextEffects,
+                canUndo = editorHistory.canUndo,
+                canRedo = editorHistory.canRedo
+            )
+        }
+    }
+
+    fun undoEditor() {
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
+        }
+        _uiState.update { state ->
+            val current = EditorSnapshot(state.trimRange, state.effects)
+            val undone = editorHistory.undo(current) ?: return@update state
+            editorHistory = undone.second
+            lastHistoryKey = null
+            lastHistoryTimeMs = 0L
+            state.copy(
+                trimRange = undone.first.trimRange,
+                effects = undone.first.effects,
+                canUndo = editorHistory.canUndo,
+                canRedo = editorHistory.canRedo
+            )
+        }
+    }
+
+    fun redoEditor() {
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
+        }
+        _uiState.update { state ->
+            val current = EditorSnapshot(state.trimRange, state.effects)
+            val redone = editorHistory.redo(current) ?: return@update state
+            editorHistory = redone.second
+            lastHistoryKey = null
+            lastHistoryTimeMs = 0L
+            state.copy(
+                trimRange = redone.first.trimRange,
+                effects = redone.first.effects,
+                canUndo = editorHistory.canUndo,
+                canRedo = editorHistory.canRedo
+            )
+        }
     }
 
     fun toggleLoopPreview() {
@@ -302,6 +411,20 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
             stopPlayback()
         }
         _uiState.update { it.copy(synthBpm = bpm.coerceIn(60, 200)) }
+    }
+
+    fun setSynthScaleType(scaleType: SynthScaleType) {
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
+        }
+        _uiState.update { it.copy(synthScaleType = scaleType) }
+    }
+
+    fun setSynthOctave(octave: Int) {
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
+        }
+        _uiState.update { it.copy(synthOctave = octave.coerceIn(3, 5)) }
     }
 
     fun applySynthPreset(preset: SynthPreset) {
@@ -350,7 +473,14 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         }
         previewLaunchJob = viewModelScope.launch {
             val clip = withContext(Dispatchers.Default) {
-                ToneSynthesizer.renderPattern(s.synthName, s.synthSteps, s.synthWaveform, s.synthBpm)
+                ToneSynthesizer.renderPattern(
+                    title = s.synthName,
+                    activeSteps = s.synthSteps,
+                    waveform = s.synthWaveform,
+                    bpm = s.synthBpm,
+                    scaleType = s.synthScaleType,
+                    octave = s.synthOctave
+                )
             }
             if (!isActive) return@launch
             previewPlayer.play(getApplication(), clip, viewModelScope, loop = true)
@@ -366,11 +496,19 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         }
         viewModelScope.launch {
             val clip = withContext(Dispatchers.Default) {
-                ToneSynthesizer.renderPattern(s.synthName, s.synthSteps, s.synthWaveform, s.synthBpm)
+                ToneSynthesizer.renderPattern(
+                    title = s.synthName,
+                    activeSteps = s.synthSteps,
+                    waveform = s.synthWaveform,
+                    bpm = s.synthBpm,
+                    scaleType = s.synthScaleType,
+                    octave = s.synthOctave
+                )
             }
             val peaks = withContext(Dispatchers.Default) {
                 AudioEffectsProcessor.extractPeaks(clip.samples, bucketCount = 256)
             }
+            clearEditorHistory()
             _uiState.update {
                 it.copy(
                     activeTab = if (switchTab) StudioTab.TRIM else it.activeTab,
@@ -381,7 +519,9 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
                     fullTrackDurationMs = 0L,
                     windowStartMs = 0L,
                     trimRange = TrimRange(),
-                    effects = AudioEffectsConfig(fadeInMs = 20, fadeOutMs = 120)
+                    effects = AudioEffectsConfig(fadeInMs = 20, fadeOutMs = 120),
+                    canUndo = false,
+                    canRedo = false
                 )
             }
         }
@@ -420,6 +560,7 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
             val peaks = withContext(Dispatchers.Default) {
                 AudioEffectsProcessor.extractPeaks(clip.samples, bucketCount = 256)
             }
+            clearEditorHistory()
             _uiState.update {
                 it.copy(
                     activeTab = StudioTab.TRIM,
@@ -431,6 +572,8 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
                     windowStartMs = 0L,
                     trimRange = TrimRange(),
                     effects = AudioEffectsConfig(normalize = true),
+                    canUndo = false,
+                    canRedo = false,
                     statusMessage = message
                 )
             }

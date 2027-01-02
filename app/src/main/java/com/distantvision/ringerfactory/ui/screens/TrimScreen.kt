@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Loop
@@ -25,6 +27,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -65,6 +68,8 @@ fun TrimScreen(
     onSeekTrackWindow: (Long) -> Unit,
     onEffectsChange: ((AudioEffectsConfig) -> AudioEffectsConfig) -> Unit,
     onResetEffects: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
     onTogglePreview: () -> Unit,
     onToggleLoop: () -> Unit,
     onSaveAndApply: () -> Unit
@@ -292,10 +297,24 @@ fun TrimScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Studio FX Rack", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = onResetEffects) {
-                        Icon(Icons.Filled.RestartAlt, contentDescription = null)
-                        Spacer(modifier = Modifier.padding(2.dp))
-                        Text("Reset FX")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onUndo,
+                            enabled = state.canUndo
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
+                        }
+                        IconButton(
+                            onClick = onRedo,
+                            enabled = state.canRedo
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
+                        }
+                        TextButton(onClick = onResetEffects) {
+                            Icon(Icons.Filled.RestartAlt, contentDescription = null)
+                            Spacer(modifier = Modifier.padding(2.dp))
+                            Text("Reset FX")
+                        }
                     }
                 }
 

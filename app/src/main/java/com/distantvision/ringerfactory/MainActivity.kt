@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Piano
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -28,6 +29,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +78,11 @@ private data class PendingLegacySave(
     val format: ExportFormat
 )
 
+private enum class PermissionRationale {
+    MICROPHONE,
+    CONTACTS
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
@@ -89,6 +96,7 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
         mutableStateOf(RingtoneRepository.canWriteSystemSettings(context))
     }
     var pendingLegacySave by remember { mutableStateOf<PendingLegacySave?>(null) }
+    var pendingRationale by remember { mutableStateOf<PermissionRationale?>(null) }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -162,12 +170,7 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
         if (hasWrite) {
             contactPicker.launch(null)
         } else {
-            contactPermLauncher.launch(
-                arrayOf(
-                    Manifest.permission.READ_CONTACTS,
-                    Manifest.permission.WRITE_CONTACTS
-                )
-            )
+            pendingRationale = PermissionRationale.CONTACTS
         }
     }
 
@@ -255,6 +258,8 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                     onSeekTrackWindow = viewModel::seekImportedWindow,
                     onEffectsChange = viewModel::updateEffects,
                     onResetEffects = viewModel::resetEffects,
+                    onUndo = viewModel::undoEditor,
+                    onRedo = viewModel::redoEditor,
                     onTogglePreview = viewModel::toggleEditorPreview,
                     onToggleLoop = viewModel::toggleLoopPreview,
                     onSaveAndApply = viewModel::openApplySheet
@@ -265,6 +270,8 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                     playProgressFlow = viewModel.playProgress,
                     onToggleStep = viewModel::toggleSynthStep,
                     onWaveformSelect = viewModel::setSynthWaveform,
+                    onScaleSelect = viewModel::setSynthScaleType,
+                    onOctaveSelect = viewModel::setSynthOctave,
                     onBpmChange = viewModel::setSynthBpm,
                     onPresetSelect = viewModel::applySynthPreset,
                     onRandomizeGrid = viewModel::randomizeSynthGrid,
@@ -284,7 +291,7 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
                         if (hasMic) {
                             viewModel.startRecording()
                         } else {
-                            recordPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            pendingRationale = PermissionRationale.MICROPHONE
                         }
                     },
                     onStopRecord = viewModel::stopRecordingAndOpenEditor
@@ -347,5 +354,70 @@ fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {
             },
             onDismiss = viewModel::dismissApplySheet
         )
+    }
+
+    when (pendingRationale) {
+        PermissionRationale.MICROPHONE -> {
+            AlertDialog(
+                onDismissRequest = { pendingRationale = null },
+                title = { Text("Microphone Access") },
+                text = {
+                    Text("Ringer-Factory uses your microphone only while recording a voice clip in the Record tab. Recorded audio stays strictly on your device.")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingRationale = null
+                            recordPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    ) {
+                        Text("Continue")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingRationale = null }) {
+                        Text("Not Now")
+                    }
+                }
+            )
+        }
+        PermissionRationale.CONTACTS -> {
+            AlertDialog(
+                onDismissRequest = {
+                    pendingRationale = null
+                    viewModel.cancelContactAssignment()
+                },
+                title = { Text("Contacts Access") },
+                text = {
+                    Text("Ringer-Factory needs Contacts permission so you can pick a person and assign a custom ringtone to them. No contact data ever leaves your device.")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingRationale = null
+                            contactPermLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_CONTACTS,
+                                    Manifest.permission.WRITE_CONTACTS
+                                )
+                            )
+                        }
+                    ) {
+                        Text("Continue")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            pendingRationale = null
+                            viewModel.cancelContactAssignment()
+                        }
+                    ) {
+                        Text("Not Now")
+                    }
+                }
+            )
+        }
+        null -> Unit
     }
 }
