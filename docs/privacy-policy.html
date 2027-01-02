@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy Policy — Ringer-Factory</title>
+  <style>
+    :root {
+      --bg: #0e1014;
+      --surface: #171b22;
+      --border: #2e3746;
+      --accent: #f59e0b;
+      --cyan: #22d3ee;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      padding: 2rem 1rem 4rem;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2rem 2.25rem;
+    }
+    h1 {
+      margin-top: 0;
+      color: var(--accent);
+      font-size: 1.85rem;
+    }
+    h2 {
+      color: var(--cyan);
+      font-size: 1.15rem;
+      margin-top: 1.75rem;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-bottom: 1.5rem;
+    }
+    ul { padding-left: 1.25rem; }
+    li { margin-bottom: 0.5rem; }
+    code {
+      background: #202631;
+      padding: 0.15rem 0.4rem;
+      border-radius: 6px;
+      font-size: 0.9em;
+    }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ringer-Factory Privacy Policy</h1>
+    <p class="meta">Package: <code>com.distantvision.ringerfactory</code> &bull; Effective Date: January 2, 2027</p>
+
+    <p><strong>Ringer-Factory</strong> is a 100% offline Android ringtone studio. The app does not request internet access, does not contain advertisements or analytics SDKs, and never transmits any personal or audio data off your device.</p>
+
+    <h2>1. Data Collection &amp; Sharing</h2>
+    <p>Ringer-Factory collects, stores remotely, or shares <strong>zero user data</strong>. All audio decoding, editing, synthesis, recording, and ringtone assignment occur exclusively on your local Android device.</p>
+
+    <h2>2. Android Permissions Used</h2>
+    <ul>
+      <li><strong>Microphone (<code>RECORD_AUDIO</code>):</strong> Optional. Used only when you actively record a voice or ambient clip inside the Record tab. Recorded PCM audio stays strictly on your device and is discarded unless you choose to export it.</li>
+      <li><strong>Contacts (<code>READ_CONTACTS</code> / <code>WRITE_CONTACTS</code>):</strong> Optional. Used only when you explicitly choose "Assign to a Specific Contact" so you can select a contact and update their local <code>CUSTOM_RINGTONE</code> URI. No contact names, phone numbers, or metadata are logged, cached, or transmitted.</li>
+      <li><strong>Modify System Settings (<code>WRITE_SETTINGS</code>):</strong> Optional. Requested through Android's system settings screen only when setting your default Ringtone, Notification, or Alarm sound.</li>
+      <li><strong>Storage (Android 8–9 only):</strong> Used only on legacy Android versions prior to Scoped Storage to save and list exported tones in <code>Ringtones/</code>, <code>Notifications/</code>, and <code>Alarms/</code>.</li>
+    </ul>
+
+    <h2>3. Data Retention &amp; Deletion</h2>
+    <p>Exported WAV and M4A ringtones are saved directly into your device's standard <code>MediaStore</code> folders. You can preview, share, or permanently delete any saved tone at any time from the Library tab or your device's Files app. Custom synthesizer presets are stored only in local app preferences and are removed automatically if you uninstall the app.</p>
+
+    <h2>4. Contact</h2>
+    <p>For privacy questions or support, open an issue on the project repository at <a href="https://github.com/distantvision85-svg/Ringer-Factory">github.com/distantvision85-svg/Ringer-Factory</a>.</p>
+  </main>
+</body>
+</html>

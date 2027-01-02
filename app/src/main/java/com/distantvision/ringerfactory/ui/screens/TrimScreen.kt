@@ -1,5 +1,6 @@
 package com.distantvision.ringerfactory.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
@@ -68,6 +70,7 @@ fun TrimScreen(
     onTrimChange: (TrimRange) -> Unit,
     onNudgeStart: (Long) -> Unit,
     onNudgeEnd: (Long) -> Unit,
+    onAutoTrimSilence: () -> Unit,
     onZoomChange: (Float) -> Unit,
     onPanChange: (Float) -> Unit,
     onSeekTrackWindow: (Long) -> Unit,
@@ -200,9 +203,11 @@ fun TrimScreen(
             onTrimChange = onTrimChange
         )
 
-        // Zoom level chips (1x / 2x / 4x / 8x) + horizontal pan slider when zoomed
+        // Zoom level chips (1x / 2x / 4x / 8x) + one-tap Auto-Trim Silence
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -219,6 +224,16 @@ fun TrimScreen(
                     enabled = clip != null,
                     label = { Text("${level.toInt()}x") }
                 )
+            }
+            OutlinedButton(
+                onClick = onAutoTrimSilence,
+                enabled = clip != null && !state.isBusy,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)
+            ) {
+                Icon(Icons.Filled.ContentCut, contentDescription = null)
+                Spacer(modifier = Modifier.padding(2.dp))
+                Text("Auto-Trim", style = MaterialTheme.typography.labelMedium)
             }
         }
         if (state.waveformViewport.clampedZoom > 1f && state.waveformViewport.maxPan > 0f) {

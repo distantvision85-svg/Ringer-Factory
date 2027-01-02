@@ -19,22 +19,30 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,12 +76,16 @@ fun SynthScreen(
     onOctaveSelect: (Int) -> Unit,
     onBpmChange: (Int) -> Unit,
     onPresetSelect: (SynthPreset) -> Unit,
+    onSaveCustomPreset: (String) -> Unit,
+    onDeleteCustomPreset: (String) -> Unit,
     onRandomizeGrid: () -> Unit,
     onClearGrid: () -> Unit,
     onPreview: () -> Unit,
     onSendToEditor: () -> Unit
 ) {
     val noteNames = SynthScale.noteNamesFor(state.synthScaleType, state.synthOctave)
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var presetNameInput by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -84,7 +96,7 @@ fun SynthScreen(
     ) {
         Text("Tone Synthesizer", style = MaterialTheme.typography.titleLarge)
 
-        // Presets row
+        // Presets row (factory presets + locally saved custom presets)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -96,6 +108,22 @@ fun SynthScreen(
                     selected = state.synthName == preset.name,
                     onClick = { onPresetSelect(preset) },
                     label = { Text(preset.name) }
+                )
+            }
+            state.customPresets.forEach { preset ->
+                FilterChip(
+                    selected = state.synthName == preset.name,
+                    onClick = { onPresetSelect(preset) },
+                    label = { Text(preset.name) },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Delete preset ${preset.name}",
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable { onDeleteCustomPreset(preset.name) }
+                        )
+                    }
                 )
             }
         }
@@ -192,6 +220,15 @@ fun SynthScreen(
                 Icon(Icons.Filled.Casino, contentDescription = "Randomize melody")
             }
             OutlinedButton(
+                onClick = {
+                    presetNameInput = if (state.synthName in SynthScale.presets.map { it.name }) "My Riff" else state.synthName
+                    showSaveDialog = true
+                },
+                modifier = Modifier.height(50.dp)
+            ) {
+                Icon(Icons.Filled.BookmarkAdd, contentDescription = "Save preset")
+            }
+            OutlinedButton(
                 onClick = onClearGrid,
                 modifier = Modifier.height(50.dp)
             ) {
@@ -208,6 +245,37 @@ fun SynthScreen(
                 Text("Edit")
             }
         }
+    }
+
+    if (showSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            title = { Text("Save Custom Preset") },
+            text = {
+                OutlinedTextField(
+                    value = presetNameInput,
+                    onValueChange = { presetNameInput = it },
+                    label = { Text("Preset Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSaveDialog = false
+                        onSaveCustomPreset(presetNameInput)
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

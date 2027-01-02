@@ -21,6 +21,7 @@ import com.distantvision.ringerfactory.audio.ToneSynthesizer
 import com.distantvision.ringerfactory.audio.ToneTargetType
 import com.distantvision.ringerfactory.audio.TrimRange
 import com.distantvision.ringerfactory.audio.WaveformViewport
+import com.distantvision.ringerfactory.system.CustomPresetStore
 import com.distantvision.ringerfactory.system.RingtoneRepository
 import com.distantvision.ringerfactory.system.SavedToneItem
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +68,7 @@ data class RingerFactoryUiState(
     val synthScaleType: SynthScaleType = SynthScaleType.PENTATONIC,
     val synthOctave: Int = 4,
     val synthSteps: Set<Pair<Int, Int>> = SynthScale.presets.first().activeSteps,
+    val customPresets: List<SynthPreset> = emptyList(),
     // Library & dialogs
     val savedTones: List<SavedToneItem> = emptyList(),
     val playingLibraryUri: Uri? = null,
@@ -149,6 +151,10 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
     val recordElapsedMs: StateFlow<Long> = micRecorder.elapsedMs
 
     init {
+        val storedPresets = CustomPresetStore.load(getApplication())
+        if (storedPresets.isNotEmpty()) {
+            _uiState.update { it.copy(customPresets = storedPresets) }
+        }
         loadSynthToEditor(switchTab = false)
         refreshLibrary()
     }
@@ -321,6 +327,32 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    /** Automatically trims leading and trailing silence on the loaded clip (recorded in Undo/Redo history). */
+    fun autoTrimSilence() {
+        val clip = _uiState.value.sourceClip ?: return
+        if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
+            stopPlayback()
+        }
+        val detected = AudioEffectsProcessor.detectTrimBounds(clip.samples, clip.sampleRate)
+        _uiState.update { state ->
+            if (detected == state.trimRange) {
+                state.copy(statusMessage = "No leading or trailing silence detected.")
+            } else {
+                recordEditorChange(
+                    previous = EditorSnapshot(state.trimRange, state.effects),
+                    next = EditorSnapshot(detected, state.effects),
+                    coalesceKey = null
+                )
+                state.copy(
+                    trimRange = detected,
+                    canUndo = editorHistory.canUndo,
+                    canRedo = editorHistory.canRedo,
+                    statusMessage = "Trimmed leading & trailing silence."
+                )
+            }
+        }
+    }
+
     fun resetEffects() {
         if (previewPlayer.isPlaying.value || previewLaunchJob?.isActive == true) {
             stopPlayback()
@@ -462,6 +494,41 @@ class RingerFactoryViewModel(application: Application) : AndroidViewModel(applic
             it.copy(
                 synthName = "Custom Riff",
                 synthSteps = steps
+            )
+        }
+    }
+
+    /** Persists the current step-sequencer melody as a named local custom preset. */
+    fun saveCustomSynthPreset(name: String) {
+        val s = _uiState.value
+        if (s.synthSteps.isEmpty()) {
+            reportMessage("Tap at least one note on the grid before saving a preset.")
+            return
+        }
+        val cleanName = CustomPresetStore.sanitizeName(name)
+        val preset = SynthPreset(
+            name = cleanName,
+            waveform = s.synthWaveform,
+            bpm = s.synthBpm,
+            activeSteps = s.synthSteps
+        )
+        val updated = CustomPresetStore.save(getApplication(), preset)
+        _uiState.update {
+            it.copy(
+                synthName = cleanName,
+                customPresets = updated,
+                statusMessage = "Saved preset "$cleanName"."
+            )
+        }
+    }
+
+    /** Deletes a locally saved custom synth preset by name. */
+    fun deleteCustomSynthPreset(name: String) {
+        val updated = CustomPresetStore.delete(getApplication(), name)
+        _uiState.update {
+            it.copy(
+                customPresets = updated,
+                statusMessage = "Deleted preset "$name"."
             )
         }
     }
