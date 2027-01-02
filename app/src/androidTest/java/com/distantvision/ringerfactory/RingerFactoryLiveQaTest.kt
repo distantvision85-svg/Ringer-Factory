@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -51,14 +52,21 @@ class RingerFactoryLiveQaTest {
         composeRule.onNodeWithText("Library").assertIsDisplayed()
         captureScreenshot("01_editor_initial")
 
-        // 2. Synth tab -> Send melody to Editor
+        // 2. Synth tab -> verify scale & octave selectors -> Send melody to Editor
         composeRule.onNodeWithText("Synth").performClick()
         composeRule.onNodeWithText("Edit").assertIsDisplayed()
+        composeRule.onNodeWithText("Pentatonic").assertIsDisplayed()
+        composeRule.onNodeWithText("Major").assertIsDisplayed()
+        composeRule.onNodeWithText("Minor").assertIsDisplayed()
+        composeRule.onNodeWithText("Major").performClick()
+        composeRule.onNodeWithText("Pentatonic").performClick()
         captureScreenshot("02_synth_tab")
 
         composeRule.onNodeWithText("Edit").performClick()
         composeRule.onNodeWithText("Save & Apply").assertIsDisplayed()
         composeRule.onNodeWithText("Reset FX").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Undo").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Redo").assertIsDisplayed()
         composeRule.onNodeWithText("2x").assertIsDisplayed()
         composeRule.onNodeWithText("2x").performClick()
         composeRule.onNodeWithText("4x").performClick()
@@ -82,8 +90,15 @@ class RingerFactoryLiveQaTest {
         composeRule.onNodeWithText("Record").performClick()
         captureScreenshot("05_record_tab")
 
-        // 5. Library tab
+        // 5. Library tab -> verify search & category filter chips
         composeRule.onNodeWithText("Library").performClick()
+        composeRule.onNodeWithText("Saved Tones").assertIsDisplayed()
+        composeRule.onNodeWithText("All").assertIsDisplayed()
+        composeRule.onNodeWithText("Ringtone").assertIsDisplayed()
+        composeRule.onNodeWithText("Notification").assertIsDisplayed()
+        composeRule.onNodeWithText("Alarm").assertIsDisplayed()
+        composeRule.onNodeWithText("Alarm").performClick()
+        composeRule.onNodeWithText("All").performClick()
         captureScreenshot("06_library_tab")
     }
 

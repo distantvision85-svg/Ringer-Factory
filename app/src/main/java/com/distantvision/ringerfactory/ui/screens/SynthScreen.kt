@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.distantvision.ringerfactory.audio.SynthPreset
 import com.distantvision.ringerfactory.audio.SynthScale
+import com.distantvision.ringerfactory.audio.SynthScaleType
 import com.distantvision.ringerfactory.audio.SynthWaveform
 import com.distantvision.ringerfactory.audio.ToneSynthesizer
 import com.distantvision.ringerfactory.ui.RingerFactoryUiState
@@ -59,6 +60,8 @@ fun SynthScreen(
     playProgressFlow: StateFlow<Float>,
     onToggleStep: (row: Int, col: Int) -> Unit,
     onWaveformSelect: (SynthWaveform) -> Unit,
+    onScaleSelect: (SynthScaleType) -> Unit,
+    onOctaveSelect: (Int) -> Unit,
     onBpmChange: (Int) -> Unit,
     onPresetSelect: (SynthPreset) -> Unit,
     onRandomizeGrid: () -> Unit,
@@ -66,6 +69,8 @@ fun SynthScreen(
     onPreview: () -> Unit,
     onSendToEditor: () -> Unit
 ) {
+    val noteNames = SynthScale.noteNamesFor(state.synthScaleType, state.synthOctave)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -107,6 +112,31 @@ fun SynthScreen(
             }
         }
 
+        // Scale & Octave selector row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SynthScaleType.entries.forEach { scale ->
+                FilterChip(
+                    selected = state.synthScaleType == scale,
+                    onClick = { onScaleSelect(scale) },
+                    label = { Text(scale.label) }
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            SynthScale.supportedOctaves.forEach { oct ->
+                FilterChip(
+                    selected = state.synthOctave == oct,
+                    onClick = { onOctaveSelect(oct) },
+                    label = { Text("Oct $oct") }
+                )
+            }
+        }
+
         // BPM slider
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -128,6 +158,7 @@ fun SynthScreen(
 
         // Isolated grid composable so playhead ticks only recompose the grid
         SynthStepGrid(
+            noteNames = noteNames,
             activeSteps = state.synthSteps,
             bpm = state.synthBpm,
             isPlaying = isPlaying,
@@ -178,6 +209,7 @@ fun SynthScreen(
 
 @Composable
 private fun SynthStepGrid(
+    noteNames: List<String>,
     activeSteps: Set<Pair<Int, Int>>,
     bpm: Int,
     isPlaying: Boolean,
@@ -221,7 +253,7 @@ private fun SynthStepGrid(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = SynthScale.noteNames[row],
+                        text = noteNames.getOrElse(row) { "" },
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.width(28.dp)
                     )

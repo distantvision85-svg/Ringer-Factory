@@ -14,9 +14,9 @@ android {
     defaultConfig {
         applicationId = "com.distantvision.ringerfactory"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 18
-        versionName = "0.6.0"
+        targetSdk = 36
+        versionCode = 19
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
