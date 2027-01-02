@@ -182,4 +182,49 @@ object AudioEffectsProcessor {
         }
         return peaks.toList()
     }
+
+    /**
+     * Scans inward from both ends of [samples] to detect non-silent trim bounds.
+     * Retains [paddingMs] of breathing room on each side and returns the full range if the clip is silent.
+     */
+    fun detectTrimBounds(
+        samples: ShortArray,
+        sampleRate: Int,
+        thresholdRatio: Float = 0.02f,
+        paddingMs: Int = 80
+    ): TrimRange {
+        if (samples.isEmpty() || sampleRate <= 0) return TrimRange()
+        var peak = 0
+        for (s in samples) {
+            val a = abs(s.toInt())
+            if (a > peak) peak = a
+        }
+        if (peak == 0) return TrimRange()
+
+        val threshold = max(1, (peak * thresholdRatio.coerceIn(0.001f, 0.5f)).roundToInt())
+        var firstActive = -1
+        for (i in samples.indices) {
+            if (abs(samples[i].toInt()) >= threshold) {
+                firstActive = i
+                break
+            }
+        }
+        if (firstActive < 0) return TrimRange()
+
+        var lastActive = firstActive
+        for (i in samples.lastIndex downTo firstActive) {
+            if (abs(samples[i].toInt()) >= threshold) {
+                lastActive = i
+                break
+            }
+        }
+
+        val padSamples = ((paddingMs.coerceAtLeast(0).toLong() * sampleRate) / 1000L).toInt()
+        val startIdx = (firstActive - padSamples).coerceAtLeast(0)
+        val endIdx = (lastActive + 1 + padSamples).coerceAtMost(samples.size)
+        return TrimRange(
+            startFraction = startIdx.toFloat() / samples.size.toFloat(),
+            endFraction = endIdx.toFloat() / samples.size.toFloat()
+        ).clamped()
+    }
 }
