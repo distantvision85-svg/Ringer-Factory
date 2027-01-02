@@ -53,6 +53,10 @@ import com.distantvision.ringerfactory.ui.theme.StudioPanel
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
+/**
+ * Polyphonic 8x16 step-sequencer synthesizer tab with preset, waveform, scale, octave, and BPM
+ * controls. Isolates playhead observation inside [SynthStepGrid] to minimize recomposition scope.
+ */
 @Composable
 fun SynthScreen(
     state: RingerFactoryUiState,

@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
+/** Top-level navigation destinations in the bottom navigation bar. */
 enum class StudioTab(val label: String) {
     TRIM("Editor"),
     SYNTH("Synth"),
@@ -41,6 +42,11 @@ enum class StudioTab(val label: String) {
     LIBRARY("Library")
 }
 
+/**
+ * Immutable UI state for all four studio tabs (Editor, Synth, Record, Library) and modal sheets.
+ * High-frequency streams (`playProgress`, `micLevel`, `recordElapsedMs`) are exposed as separate
+ * [StateFlow]s on [RingerFactoryViewModel] so canvas animations do not trigger full-screen recompositions.
+ */
 data class RingerFactoryUiState(
     val activeTab: StudioTab = StudioTab.TRIM,
     val sourceClip: PcmAudioClip? = null,
@@ -71,6 +77,10 @@ data class RingerFactoryUiState(
     val statusMessage: String? = null
 )
 
+/**
+ * Central state holder orchestrating audio decoding, memoized DSP processing, 30-step coalesced
+ * Undo/Redo history, polyphonic synthesis, live mic recording, and MediaStore export/apply flows.
+ */
 class RingerFactoryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val previewPlayer = AudioPreviewPlayer()

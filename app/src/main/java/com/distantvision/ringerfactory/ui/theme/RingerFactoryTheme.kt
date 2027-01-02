@@ -10,6 +10,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+/** Dark-studio Material 3 palette tokens (obsidian surfaces, forged-amber accents, cyan playhead, coral record). */
 val StudioObsidian = Color(0xFF0E1014)
 val StudioSurface = Color(0xFF171B22)
 val StudioPanel = Color(0xFF202631)
@@ -62,6 +63,7 @@ private val RingerFactoryTypography = Typography(
     )
 )
 
+/** Applies Ringer-Factory's dark studio color scheme and monospace-accented typography. */
 @Composable
 fun RingerFactoryTheme(content: @Composable () -> Unit) {
     MaterialTheme(

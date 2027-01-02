@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Unit tests verifying 1x-8x waveform zoom centering, pan clamping, and viewport/clip coordinate transforms. */
 class WaveformViewportTest {
 
     @Test

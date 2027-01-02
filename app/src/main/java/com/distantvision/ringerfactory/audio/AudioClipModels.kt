@@ -4,8 +4,10 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
+/** Standard PCM sample rate (Hz) used by the synthesizer, mic recorder, and WAV defaults. */
 const val DEFAULT_SAMPLE_RATE = 44100
 
+/** Destination category when exporting or applying a tone through Android MediaStore / Settings. */
 enum class ToneTargetType(val label: String) {
     RINGTONE("Ringtone"),
     NOTIFICATION("Notification"),
@@ -13,11 +15,13 @@ enum class ToneTargetType(val label: String) {
     CONTACT("Contact Ringtone")
 }
 
+/** Supported audio container formats for MediaStore export (M4A falls back to WAV if encoding fails). */
 enum class ExportFormat(val label: String, val extension: String, val mimeType: String) {
     WAV("WAV (Lossless)", "wav", "audio/wav"),
     M4A("M4A (Compact)", "m4a", "audio/mp4")
 }
 
+/** Oscillator topologies available in [ToneSynthesizer]. */
 enum class SynthWaveform(val label: String) {
     SINE("Sine"),
     TRIANGLE("Triangle"),
@@ -26,12 +30,17 @@ enum class SynthWaveform(val label: String) {
     FM_BELL("FM Bell")
 }
 
+/** Musical scales mapped to the 8 pitch rows of the step sequencer. */
 enum class SynthScaleType(val label: String) {
     PENTATONIC("Pentatonic"),
     MAJOR("Major"),
     MINOR("Minor")
 }
 
+/**
+ * Non-destructive DSP parameters consumed by [AudioEffectsProcessor.process].
+ * Call [clamped] before processing so fade durations never exceed the trimmed clip length.
+ */
 data class AudioEffectsConfig(
     val fadeInMs: Int = 150,
     val fadeOutMs: Int = 350,
@@ -52,6 +61,10 @@ data class AudioEffectsConfig(
     }
 }
 
+/**
+ * Normalized [0f..1f] start and end markers defining the active selection within a loaded clip.
+ * Enforces a minimum span (default 2%) so start and end handles cannot cross or collapse to zero.
+ */
 data class TrimRange(
     val startFraction: Float = 0f,
     val endFraction: Float = 1f
@@ -124,6 +137,10 @@ data class EditorHistory(
     fun clear(): EditorHistory = copy(undoStack = emptyList(), redoStack = emptyList())
 }
 
+/**
+ * In-memory 16-bit mono PCM audio buffer shared across decoding, synthesis, recording, DSP, and export.
+ * Overrides [equals] and [hashCode] using content equality so DSP memoization keys compare sample data.
+ */
 data class PcmAudioClip(
     val title: String,
     val samples: ShortArray,
@@ -156,6 +173,10 @@ data class SynthPreset(
     val activeSteps: Set<Pair<Int, Int>>
 )
 
+/**
+ * Pitch tables, octave transposition helpers, and factory presets for the 8-row step sequencer.
+ * Row 0 corresponds to the highest pitch and row 7 to the lowest pitch to match the top-to-bottom grid UI.
+ */
 object SynthScale {
     val supportedOctaves: List<Int> = listOf(3, 4, 5)
 
@@ -254,6 +275,7 @@ object SynthScale {
     )
 }
 
+/** Formats a duration in milliseconds as `M:SS.d` (clamped at 99 minutes) for timeline displays. */
 fun formatTimeMs(ms: Long): String {
     val safeMs = max(0L, ms)
     val totalSeconds = safeMs / 1000L

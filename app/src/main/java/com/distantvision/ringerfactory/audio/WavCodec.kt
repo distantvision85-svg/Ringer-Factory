@@ -10,6 +10,7 @@ object WavCodec {
 
     private const val PCM_AUDIO_FORMAT = 1
 
+    /** Encodes mono 16-bit PCM [samples] into a standard 44-byte-header RIFF/WAVE byte array. */
     fun encode(samples: ShortArray, sampleRate: Int = DEFAULT_SAMPLE_RATE): ByteArray {
         val numChannels = 1
         val bitsPerSample = 16

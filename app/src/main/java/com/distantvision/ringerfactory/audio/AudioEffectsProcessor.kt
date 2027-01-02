@@ -34,6 +34,10 @@ object AudioEffectsProcessor {
         return if (sample >= 0.0) shaped else -shaped
     }
 
+    /**
+     * Runs the full non-destructive DSP chain on [clip] and returns a new [PcmAudioClip].
+     * Safe to invoke off the main thread (typically on `Dispatchers.Default`).
+     */
     fun process(
         clip: PcmAudioClip,
         trimRange: TrimRange,
@@ -106,6 +110,10 @@ object AudioEffectsProcessor {
         )
     }
 
+    /**
+     * Resamples [input] by [rate] (>1.0 speeds up / raises pitch, <1.0 slows down / lowers pitch).
+     * Applies [antiAliasFilter] when `rate > 1.05` to suppress high-frequency foldover distortion.
+     */
     fun resampleLinear(input: ShortArray, rate: Double): ShortArray {
         if (input.isEmpty()) return ShortArray(0)
         if (abs(rate - 1.0) < 1e-4) return input.copyOf()
@@ -151,7 +159,11 @@ object AudioEffectsProcessor {
         return out
     }
 
-    /** Extracts normalized [0f..1f] peak amplitudes for the Compose waveform canvas. */
+    /**
+     * Extracts normalized [0f..1f] peak amplitudes for the Compose waveform canvas.
+     * Keeps default [bucketCount] at 96 for unit-test compatibility; the ViewModel requests 256 buckets
+     * so zoomed-in (up to 8x) waveform views retain crisp visual resolution.
+     */
     fun extractPeaks(samples: ShortArray, bucketCount: Int = 96): List<Float> {
         if (bucketCount <= 0) return emptyList()
         if (samples.isEmpty()) return List(bucketCount) { 0f }

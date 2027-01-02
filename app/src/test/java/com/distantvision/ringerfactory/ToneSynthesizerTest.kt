@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 
+/** Unit tests verifying 16-step synthesizer rendering, BPM timing, and playhead column mapping. */
 class ToneSynthesizerTest {
 
     @Test

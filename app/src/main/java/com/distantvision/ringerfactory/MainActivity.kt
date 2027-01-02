@@ -57,6 +57,9 @@ import com.distantvision.ringerfactory.ui.screens.SynthScreen
 import com.distantvision.ringerfactory.ui.screens.TrimScreen
 import com.distantvision.ringerfactory.ui.theme.RingerFactoryTheme
 
+/**
+ * Single-activity Compose host configuring edge-to-edge dark system bars and mounting [RingerFactoryApp].
+ */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,6 +86,10 @@ private enum class PermissionRationale {
     CONTACTS
 }
 
+/**
+ * Root Compose scaffold wiring lifecycle cleanup (`ON_RESUME` settings check, `ON_STOP` audio stop),
+ * SAF/permission launchers with in-app rationale dialogs, bottom navigation, and [ApplyToneSheet].
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RingerFactoryApp(viewModel: RingerFactoryViewModel = viewModel()) {

@@ -15,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Unit tests verifying musical scale/octave frequency invariants and bounded [EditorHistory] Undo/Redo behavior. */
 class SynthScaleAndHistoryTest {
 
     @Test

@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 
+/** Unit tests verifying DSP trimming, cosine fades, C1 soft-clipping, normalization, varispeed, and peak extraction. */
 class AudioEffectsProcessorTest {
 
     @Test

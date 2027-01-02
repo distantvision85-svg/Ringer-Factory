@@ -40,6 +40,11 @@ class AudioPreviewPlayer {
     @Volatile
     private var activeFocusRequest: AudioFocusRequest? = null
 
+    /**
+     * Streams [clip] through a mono 16-bit [AudioTrack] on [Dispatchers.IO] with transient audio focus.
+     * Uses an [AtomicLong] generation token so overlapping [stop] or [play] calls never leak stale
+     * state updates, and drains the hardware buffer tail on non-looping clips before firing [onNaturalComplete].
+     */
     fun play(
         context: Context,
         clip: PcmAudioClip,
@@ -167,6 +172,7 @@ class AudioPreviewPlayer {
         }
     }
 
+    /** Immediately silences playback via `pause()` + `flush()`, cancels the writer coroutine, and abandons focus. */
     fun stop() {
         playbackGen.incrementAndGet()
         val track = activeTrack

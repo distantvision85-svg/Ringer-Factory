@@ -54,6 +54,11 @@ import kotlin.math.roundToLong
 
 private val ZOOM_LEVELS = listOf(1f, 2f, 4f, 8f)
 
+/**
+ * Audio Editor tab combining SAF import, optional full-track pre-decode seek window (>90s tracks),
+ * zoomed [WaveformTrimmer], fine `-0.1s`/`+0.1s` trim nudges, transport bar, and Studio FX Rack
+ * with Undo/Redo and Reset FX controls.
+ */
 @Composable
 fun TrimScreen(
     state: RingerFactoryUiState,

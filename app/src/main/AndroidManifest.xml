@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ringer-Factory manifest: 100% offline audio studio (no INTERNET permission).
+  Legacy external storage permissions are strictly capped to Android 8-9 / 12L maxSdkVersion;
+  WRITE_SETTINGS is requested at runtime via ACTION_MANAGE_WRITE_SETTINGS for default tones.
+-->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 

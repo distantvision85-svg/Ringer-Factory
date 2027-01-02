@@ -23,6 +23,11 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+/**
+ * Instrumented QA suite executed on a live KVM Pixel 6 (API 34) Android Emulator in GitHub Actions.
+ * Verifies 4-tab Compose navigation, Synth scales, Editor zoom/Undo/Redo, Apply sheet format chips,
+ * Library filters, and native `MediaCodec`/`MediaMuxer` M4A + WAV encoding round-trips.
+ */
 @RunWith(AndroidJUnit4::class)
 class RingerFactoryLiveQaTest {
 

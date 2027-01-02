@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** Unit tests verifying RIFF/WAVE encoding, stereo downmix, odd-chunk padding, and unsupported format rejection. */
 class WavCodecTest {
 
     @Test
