@@ -165,3 +165,46 @@ fun formatTimeMs(ms: Long): String {
     val tenths = (safeMs % 1000L) / 100L
     return "%d:%02d.%d".format(min(99L, minutes), seconds, tenths)
 }
+
+/**
+ * Pure-Kotlin viewport model for waveform zoom (1x..8x) and horizontal panning.
+ */
+data class WaveformViewport(
+    val zoom: Float = 1f,
+    val panFraction: Float = 0f
+) {
+    val clampedZoom: Float
+        get() = zoom.coerceIn(1f, 8f)
+
+    val visibleSpan: Float
+        get() = 1f / clampedZoom
+
+    val maxPan: Float
+        get() = (1f - visibleSpan).coerceAtLeast(0f)
+
+    val viewStart: Float
+        get() = panFraction.coerceIn(0f, maxPan)
+
+    val viewEnd: Float
+        get() = (viewStart + visibleSpan).coerceIn(0f, 1f)
+
+    fun clipToViewportX(clipFraction: Float): Float {
+        return (clipFraction - viewStart) / visibleSpan
+    }
+
+    fun viewportXToClip(viewportFraction: Float): Float {
+        return (viewStart + viewportFraction.coerceIn(0f, 1f) * visibleSpan).coerceIn(0f, 1f)
+    }
+
+    fun withPan(newPan: Float): WaveformViewport {
+        return WaveformViewport(zoom = clampedZoom, panFraction = newPan.coerceIn(0f, maxPan))
+    }
+
+    fun zoomCentered(newZoom: Float, focusClipFraction: Float): WaveformViewport {
+        val targetZoom = newZoom.coerceIn(1f, 8f)
+        val span = 1f / targetZoom
+        val maxP = (1f - span).coerceAtLeast(0f)
+        val targetPan = (focusClipFraction.coerceIn(0f, 1f) - span / 2f).coerceIn(0f, maxP)
+        return WaveformViewport(zoom = targetZoom, panFraction = targetPan)
+    }
+}
